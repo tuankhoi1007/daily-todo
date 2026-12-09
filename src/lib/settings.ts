@@ -18,7 +18,7 @@ export const WINDOWS_SHORTCUT = "CommandOrControl+Alt+Space";
 export const MAC_SHORTCUT = "CommandOrControl+Alt+Shift+D";
 export const FALLBACK_SHORTCUT = "CommandOrControl+Alt+T";
 
-export const SETTINGS_VERSION = 6;
+export const SETTINGS_VERSION = 7;
 
 export function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   effect: "glowslide",
   sinkTint: "plain",
   sound: false,
-  collapseOnBlur: false,
+  collapseOnBlur: true,
   autoHide: true,
   material: "clear",
   theme: "system",
@@ -67,7 +67,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     effect: version < 4 ? "glowslide" : oneOf(rawEffect, COMPLETION_EFFECTS, DEFAULT_SETTINGS.effect),
     sinkTint: value.sinkTint === "color" ? "color" : "plain",
     sound: value.sound === true,
-    collapseOnBlur: value.collapseOnBlur === true,
+    collapseOnBlur: version < 7 ? true : value.collapseOnBlur === true,
     autoHide: beforeAutoHide ? true : value.autoHide !== false,
     material: legacy ? DEFAULT_SETTINGS.material : oneOf(value.material, MATERIALS, DEFAULT_SETTINGS.material),
     theme: oneOf(value.theme, THEMES, DEFAULT_SETTINGS.theme),

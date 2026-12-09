@@ -32,6 +32,7 @@ export default function App() {
 
   useEffect(() => {
     if (!ready || !inTauri) return;
+    if (useUiStore.getState().phase === "hidden") return;
     void getCurrentWindow().show().catch(() => undefined);
   }, [ready]);
 

@@ -9,7 +9,7 @@ static PREV_WNDPROC: OnceLock<isize> = OnceLock::new();
 /// False while the widget is hidden. macOS keeps the window up for the hot
 /// corner, but a hidden window must not paint glass or it leaves a glow.
 #[cfg(target_os = "macos")]
-static WIDGET_SHOWN: AtomicBool = AtomicBool::new(true);
+static WIDGET_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// Edge-tab rectangle in the same top-left pixels as the cursor, grown out to
 /// the screen corner the tab is parked on.
@@ -30,6 +30,10 @@ struct Clip {
     /// Island paints its own pill, so the native glass sheet stays off.
     #[allow(dead_code)]
     flat: bool,
+    #[allow(dead_code)]
+    is_edge: bool,
+    #[allow(dead_code)]
+    right_side: bool,
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -65,9 +69,11 @@ fn place_window(
     dark: bool,
     flat: bool,
     shown: bool,
+    is_edge: bool,
+    right_side: bool,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
-    let _ = shown;
+    let _ = (shown, is_edge, right_side);
     window
         .set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }))
         .map_err(|error| error.to_string())?;
@@ -88,6 +94,8 @@ fn place_window(
             material,
             dark,
             flat,
+            is_edge,
+            right_side,
         });
     }
     #[cfg(target_os = "windows")]
@@ -103,9 +111,7 @@ fn place_window(
     #[cfg(target_os = "macos")]
     {
         WIDGET_SHOWN.store(shown, Ordering::SeqCst);
-        apply_window_alpha(&window, if shown { 1.0 } else { 0.0 });
-        remember_reveal_rect(&window);
-        // Vibrancy has to run on the AppKit main thread.
+        // AppKit window state and vibrancy must run on the main thread.
         schedule_macos_finish(&window);
         let later = window.clone();
         std::thread::spawn(move || {
@@ -114,7 +120,7 @@ fn place_window(
         });
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = (radius, pad, material, dark, flat);
+    let _ = (radius, pad, material, dark, flat, is_edge, right_side);
     Ok(())
 }
 
@@ -144,28 +150,13 @@ fn prefer_placed_zone(fallback: [i32; 4]) -> [i32; 4] {
     fallback
 }
 
-/// Physical rect that reveals a hidden tab. A corner near the bezel stretches
-/// out to that bezel; the far edges only bleed far enough to clear the Dock.
+/// Thin 4pt strip along the screen bezel the edge tab sits on. Stays clear of
+/// the macOS menu bar and window traffic-light buttons so top-left clicks go through.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn corner_zone(x: i32, y: i32, w: i32, h: i32, scale: f64) -> [i32; 4] {
-    let slop = (16.0 * scale).round() as i32;
-    let bleed = (100.0 * scale).round() as i32;
-    let near = (180.0 * scale).round() as i32;
-    let mut left = x - slop;
-    let mut top = y - slop;
-    let mut right = x + w + slop;
-    let mut bottom = y + h + slop;
-    if x <= near {
-        left = left.min(-slop);
-    } else {
-        right += bleed;
-    }
-    if y <= near {
-        top = top.min(-slop);
-    } else {
-        bottom += bleed;
-    }
-    [left, top, (right - left).max(1), (bottom - top).max(1)]
+fn edge_strip_zone(x: i32, y: i32, w: i32, h: i32, scale: f64, right_side: bool) -> [i32; 4] {
+    let strip = (4.0 * scale).round().max(2.0) as i32;
+    let left = if right_side { x + w - strip } else { x - strip };
+    [left, y, strip * 2, h.max(1)]
 }
 
 /// Polls the cursor so the widget can stay click-through while hidden.
@@ -178,6 +169,11 @@ fn watch_hot_zone(app: tauri::AppHandle) {
         let mut inside_polls = 0u32;
         loop {
             std::thread::sleep(Duration::from_millis(60));
+            #[cfg(target_os = "macos")]
+            if WIDGET_SHOWN.load(Ordering::SeqCst) {
+                inside_polls = 0;
+                continue;
+            }
             let zone = *HOT_ZONE
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -185,7 +181,7 @@ fn watch_hot_zone(app: tauri::AppHandle) {
                 inside_polls = 0;
                 continue;
             };
-            let Some((px, py)) = cursor_physical() else {
+            let Some((px, py)) = cursor_physical(&app) else {
                 continue;
             };
             let inside = px >= x && py >= y && px < x + w && py < y + h;
@@ -202,7 +198,7 @@ fn watch_hot_zone(app: tauri::AppHandle) {
 }
 
 #[cfg(target_os = "windows")]
-fn cursor_physical() -> Option<(i32, i32)> {
+fn cursor_physical(_app: &tauri::AppHandle) -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
@@ -213,59 +209,21 @@ fn cursor_physical() -> Option<(i32, i32)> {
     Some((point.x, point.y))
 }
 
-/// Same flip tao uses for `cursor_position` and `outer_position`:
-/// `pixels_high - point.y`, then the primary display scale. The hot zone is
-/// measured from the window, so the two have to live in that one space.
-/// `NSEvent.mouseLocation` is safe off the main thread; `CGEventCreate` is not.
+/// Uses Tauri's own cursor query so the pointer matches `outer_position` on
+/// Retina displays and across monitors with different scale factors.
 #[cfg(target_os = "macos")]
-fn cursor_physical() -> Option<(i32, i32)> {
-    use objc2_app_kit::NSEvent;
-
-    #[repr(C)]
-    struct CGPoint {
-        x: f64,
-        y: f64,
-    }
-    #[repr(C)]
-    struct CGSize {
-        width: f64,
-        height: f64,
-    }
-    #[repr(C)]
-    struct CGRect {
-        origin: CGPoint,
-        size: CGSize,
-    }
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGMainDisplayID() -> u32;
-        fn CGDisplayBounds(display: u32) -> CGRect;
-        fn CGDisplayPixelsHigh(display: u32) -> usize;
-    }
-
-    let point = NSEvent::mouseLocation();
-    unsafe {
-        let display = CGMainDisplayID();
-        let bounds = CGDisplayBounds(display);
-        let pixels = CGDisplayPixelsHigh(display) as f64;
-        let points = bounds.size.height.max(1.0);
-        let scale = pixels / points;
-        let x = (point.x * scale).round() as i32;
-        let y = ((pixels - point.y) * scale).round() as i32;
-        Some((x, y))
-    }
+fn cursor_physical(app: &tauri::AppHandle) -> Option<(i32, i32)> {
+    let pos = app.cursor_position().ok()?;
+    Some((pos.x.round() as i32, pos.y.round() as i32))
 }
 
 /// Hides the native sheet while the widget is click-through, and brings it
-/// back when the corner, the shortcut, or the tray shows the tab again.
+/// back when the edge strip, the shortcut, or the tray shows the tab again.
 #[tauri::command]
 fn set_widget_visible(window: tauri::WebviewWindow, visible: bool) {
     #[cfg(target_os = "macos")]
     {
         WIDGET_SHOWN.store(visible, Ordering::SeqCst);
-        apply_window_alpha(&window, if visible { 1.0 } else { 0.0 });
-        remember_reveal_rect(&window);
         schedule_macos_finish(&window);
     }
     #[cfg(not(target_os = "macos"))]
@@ -404,15 +362,27 @@ fn finish_window(window: &tauri::WebviewWindow) {
     };
     set_backdrop(hwnd, 0);
     set_accent(hwnd, 0, 0);
+    let flat = clip.as_ref().map(|item| item.flat).unwrap_or(false);
     if let Some(clip) = clip {
-        if clip.material != "clear" && clip.radius > 0.0 {
-            set_rounded_blur(window, hwnd, &clip);
-        } else {
+        // Island is an opaque pill. A native blur sheet behind it leaves a square edge.
+        if flat || clip.material == "clear" || clip.radius <= 0.0 {
             set_empty_blur(hwnd);
+        } else {
+            set_rounded_blur(window, hwnd, &clip);
         }
     }
     clear_window_region(hwnd);
     strip_native_chrome(window);
+    if flat {
+        if let Some(clip) = CLIP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            // The leftmost pixel of a transparent window stays a faint straight line.
+            clip_outer_pixel(window, hwnd, &clip);
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -424,15 +394,27 @@ fn schedule_macos_finish(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
-fn remember_reveal_rect(window: &tauri::WebviewWindow) {
+fn remember_reveal_rect(window: &tauri::WebviewWindow, right_side: bool) {
     let Ok(pos) = window.outer_position() else {
         return;
     };
     let Ok(size) = window.outer_size() else {
         return;
     };
-    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
-    let zone = corner_zone(pos.x, pos.y, size.width as i32, size.height as i32, scale);
+    let win_scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    let pri_scale = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .unwrap_or(win_scale)
+        .max(1.0);
+    let ratio = pri_scale / win_scale;
+    let x = (pos.x as f64 * ratio).round() as i32;
+    let y = (pos.y as f64 * ratio).round() as i32;
+    let w = (size.width as f64 * ratio).round() as i32;
+    let h = (size.height as f64 * ratio).round() as i32;
+    let zone = edge_strip_zone(x, y, w, h, pri_scale, right_side);
     *PLACED
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(zone);
@@ -453,6 +435,24 @@ fn ns_window<'a>(window: &'a tauri::WebviewWindow) -> Option<&'a objc2_app_kit::
     Some(unsafe { ptr.cast::<objc2_app_kit::NSWindow>().as_ref() })
 }
 
+/// Joins all Spaces including macOS Fullscreen Spaces without stealing focus.
+#[cfg(target_os = "macos")]
+fn configure_macos_window(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSStatusWindowLevel, NSWindowCollectionBehavior};
+
+    let Some(ns) = ns_window(window) else {
+        return;
+    };
+    ns.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    ns.setLevel(NSStatusWindowLevel);
+    ns.setHidesOnDeactivate(false);
+}
+
 #[cfg(target_os = "macos")]
 fn clear_native_window(window: &tauri::WebviewWindow) {
     use objc2_app_kit::NSColor;
@@ -466,17 +466,37 @@ fn clear_native_window(window: &tauri::WebviewWindow) {
     ns.setBackgroundColor(Some(&clear));
 }
 
+/// Insets window-vibrancy's subview by `PAD` so the native glass/blur aligns
+/// with the CSS rounded card instead of leaving a blurred frame around it.
 #[cfg(target_os = "macos")]
-fn apply_window_alpha(window: &tauri::WebviewWindow, alpha: f64) {
-    let Some(ns) = ns_window(window) else {
+fn inset_effect_view(window: &tauri::WebviewWindow, pad: f64) {
+    use objc2_app_kit::NSView;
+    use std::ptr::NonNull;
+
+    let Ok(raw) = window.ns_view() else {
         return;
     };
-    ns.setAlphaValue(alpha);
+    let Some(ptr) = NonNull::new(raw) else {
+        return;
+    };
+    let view = unsafe { ptr.cast::<NSView>().as_ref() };
+    let inset = pad.max(0.0);
+    let mut frame = view.bounds();
+    frame.origin.x += inset;
+    frame.origin.y += inset;
+    frame.size.width = (frame.size.width - inset * 2.0).max(1.0);
+    frame.size.height = (frame.size.height - inset * 2.0).max(1.0);
+    // Tags used by window-vibrancy 0.8 for NSGlassEffectViewTagged / NSVisualEffectViewTagged.
+    for tag in [96945937_isize, 91376254_isize] {
+        if let Some(subview) = view.viewWithTag(tag) {
+            subview.setFrame(frame);
+        }
+    }
 }
 
-/// macOS 26 uses Liquid Glass. Older releases fall back to vibrancy, and
-/// clear mode on those releases stays a transparent CSS pane. A hidden widget
-/// and the Island pill both drop the native sheet so it cannot leave a glow.
+/// Clear and Island draw their own CSS pill with no native sheet behind them.
+/// Blur/Acrylic/Mica apply native glass/vibrancy inset by `PAD` so no halo
+/// leaks past the rounded card. A hidden widget is ordered out completely.
 #[cfg(target_os = "macos")]
 fn finish_window(window: &tauri::WebviewWindow) {
     use window_vibrancy::{
@@ -485,51 +505,61 @@ fn finish_window(window: &tauri::WebviewWindow) {
     };
 
     let _ = window.set_shadow(false);
+    configure_macos_window(window);
     let clip = CLIP
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let shown = WIDGET_SHOWN.load(Ordering::SeqCst);
-    let flat = clip.as_ref().map(|item| item.flat).unwrap_or(false);
-    if !shown || flat {
-        let _ = clear_liquid_glass(window);
-        let _ = clear_vibrancy(window);
-        clear_native_window(window);
-        apply_window_alpha(window, if shown { 1.0 } else { 0.0 });
-        remember_reveal_rect(window);
-        return;
+    if let Some(ref item) = clip {
+        if item.is_edge {
+            remember_reveal_rect(window, item.right_side);
+        }
     }
-    let Some(clip) = clip else {
-        remember_reveal_rect(window);
-        return;
-    };
+    let shown = WIDGET_SHOWN.load(Ordering::SeqCst);
     let _ = clear_liquid_glass(window);
     let _ = clear_vibrancy(window);
     clear_native_window(window);
-    let style = match clip.material.as_str() {
-        "clear" => NSGlassEffectViewStyle::Clear,
-        "mica" => NSGlassEffectViewStyle::Sidebar,
-        _ => NSGlassEffectViewStyle::Regular,
-    };
-    let mut options = LiquidGlassOptions::new(style).opaque(false);
-    if clip.radius > 0.0 {
-        options = options.radius(clip.radius);
+    if !shown {
+        if let Some(ns) = ns_window(window) {
+            ns.setAlphaValue(0.0);
+            ns.setIgnoresMouseEvents(true);
+            ns.orderOut(None);
+        }
+        return;
     }
-    if apply_liquid_glass(window, options).is_err() && clip.material != "clear" {
-        let vibrancy = match clip.material.as_str() {
-            "mica" => NSVisualEffectMaterial::Sidebar,
-            "acrylic" => NSVisualEffectMaterial::HudWindow,
-            _ => NSVisualEffectMaterial::UnderWindowBackground,
-        };
-        let radius = if clip.radius > 0.0 {
-            Some(clip.radius)
-        } else {
-            None
-        };
-        let _ = apply_vibrancy(window, vibrancy, None, radius);
+    if let Some(ns) = ns_window(window) {
+        ns.setIgnoresMouseEvents(false);
     }
-    apply_window_alpha(window, 1.0);
-    remember_reveal_rect(window);
+    if let Some(ref clip) = clip {
+        if !clip.flat && clip.material != "clear" {
+            let style = match clip.material.as_str() {
+                "mica" => NSGlassEffectViewStyle::Sidebar,
+                _ => NSGlassEffectViewStyle::Regular,
+            };
+            let mut options = LiquidGlassOptions::new(style).opaque(false);
+            if clip.radius > 0.0 {
+                options = options.radius(clip.radius);
+            }
+            if apply_liquid_glass(window, options).is_err() {
+                let vibrancy = match clip.material.as_str() {
+                    "mica" => NSVisualEffectMaterial::Sidebar,
+                    "acrylic" => NSVisualEffectMaterial::HudWindow,
+                    _ => NSVisualEffectMaterial::UnderWindowBackground,
+                };
+                let radius = if clip.radius > 0.0 {
+                    Some(clip.radius)
+                } else {
+                    None
+                };
+                let _ = apply_vibrancy(window, vibrancy, None, radius);
+            }
+            inset_effect_view(window, clip.pad);
+        }
+    }
+    if let Some(ns) = ns_window(window) {
+        ns.setAlphaValue(1.0);
+        ns.orderFrontRegardless();
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -603,6 +633,42 @@ fn set_accent(hwnd: windows::Win32::Foundation::HWND, state: u32, color: u32) {
             size: std::mem::size_of::<AccentPolicy>(),
         };
         let _ = set_wca(hwnd, &mut data);
+    }
+}
+
+/// Drops the outer pixel. It is inside the transparent padding, so the pill
+/// stays put, and the straight line along the screen edge goes away.
+#[cfg(target_os = "windows")]
+fn clip_outer_pixel(
+    window: &tauri::WebviewWindow,
+    hwnd: windows::Win32::Foundation::HWND,
+    clip: &Clip,
+) {
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+
+    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    let want_w = (clip.width * scale).round() as i32;
+    let want_h = (clip.height * scale).round() as i32;
+    let (width, height) = match window.outer_size() {
+        Ok(size)
+            if (size.width as i32 - want_w).abs() <= 8
+                && (size.height as i32 - want_h).abs() <= 8 =>
+        {
+            (size.width as i32, size.height as i32)
+        }
+        _ => (want_w, want_h),
+    };
+    let inset = scale.round().max(1.0) as i32;
+    if width <= inset * 2 || height <= inset * 2 {
+        return;
+    }
+    unsafe {
+        let region = CreateRectRgn(inset, inset, width - inset, height - inset);
+        if region.is_invalid() {
+            return;
+        }
+        // SetWindowRgn takes ownership of the region.
+        let _ = SetWindowRgn(hwnd, Some(region), true);
     }
 }
 
@@ -785,6 +851,8 @@ pub fn run() {
             set_widget_visible
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             setup_tray(app)?;
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             watch_hot_zone(app.handle().clone());
@@ -821,30 +889,30 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::corner_zone;
+    use super::edge_strip_zone;
 
     #[test]
-    fn top_left_reaches_the_bezel_without_covering_the_desktop() {
-        let [x, y, w, h] = corner_zone(0, 74, 112, 256, 2.0);
-        assert!(x <= 0 && y <= 0, "the screen corner is inside the zone");
+    fn left_strip_hugs_bezel_and_clears_traffic_lights() {
+        let [x, y, w, h] = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        assert!(x <= 0 && x + w <= 10, "stays within 5pt of the left bezel");
         assert!(
-            x + w >= 112 && y + h >= 74 + 256,
-            "the pill is inside the zone"
+            y == 100 && h == 256,
+            "matches the edge tab height below the menu bar"
         );
         assert!(
-            w < 112 + 80,
-            "the zone stays a corner, not a side of the screen"
+            x + w < 28,
+            "does not overlap macOS traffic-light buttons at x >= 14pt"
         );
     }
 
     #[test]
-    fn far_corner_bleeds_outward_only() {
-        let [x, y, w, h] = corner_zone(2800, 1600, 100, 200, 2.0);
-        assert!(x + w > 2800 + 100);
-        assert!(y + h > 1600 + 200);
+    fn right_strip_hugs_right_bezel() {
+        let [x, y, w, h] = edge_strip_zone(2912, 100, 112, 256, 2.0, true);
         assert!(
-            x > 2700,
-            "a right-side window does not stretch back to the left bezel"
+            x <= 3024 && x + w >= 3024,
+            "straddles the right screen edge"
         );
+        assert!(w <= 20, "stays a thin strip on the right bezel");
+        assert_eq!((y, h), (100, 256));
     }
 }

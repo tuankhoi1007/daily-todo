@@ -19,6 +19,8 @@
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "acceptFirstMouse": true,
         "skipTaskbar": true,
         "resizable": false,
         "maximizable": false,

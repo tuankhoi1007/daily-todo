@@ -51,6 +51,8 @@ export async function applyLayout(
       dark: document.documentElement.dataset.theme !== "light",
       flat: settings.surface === "island",
       shown,
+      isEdge: mode === "edge",
+      rightSide: anchor.endsWith("right"),
     });
   } catch (error) {
     console.error(error);

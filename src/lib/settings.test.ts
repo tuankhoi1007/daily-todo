@@ -20,6 +20,12 @@ describe("sanitizeSettings tour", () => {
     expect(sanitizeSettings({ version: 5 }).surface).toBe("glass");
     expect(sanitizeSettings({ version: 6, surface: "island" }).surface).toBe("island");
   });
+
+  it("collapses expanded panels on outside click by default and respects opt-out", () => {
+    expect(sanitizeSettings(null).collapseOnBlur).toBe(true);
+    expect(sanitizeSettings({ version: 6, collapseOnBlur: false }).collapseOnBlur).toBe(true);
+    expect(sanitizeSettings({ version: 7, collapseOnBlur: false }).collapseOnBlur).toBe(false);
+  });
 });
 
 describe("macOS shortcut", () => {

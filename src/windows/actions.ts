@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { formatShortcut } from "../lib/settings";
+import { formatShortcut, isMacPlatform } from "../lib/settings";
 import { applyAccent, applySurface, applyTheme, prefersReducedMotion } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
@@ -111,7 +111,8 @@ function restNow(fade: boolean): Promise<void> {
 async function revealNow(): Promise<void> {
   if (phaseNow() !== "hidden") return;
   await setWidgetVisible(true);
-  await ensureVisible(false);
+  // On macOS, setWidgetVisible orders the window front over all Spaces without stealing focus.
+  if (!isMacPlatform()) await ensureVisible(false);
   await toEdgeNow(false);
   if (autoHide()) startLeaveWatch("edge", EDGE_LEAVE_POLLS);
 }
@@ -222,9 +223,12 @@ export function toggleFromShortcut(): Promise<void> {
 
 export function showCollapsed(): Promise<void> {
   return run(async () => {
+    if (phaseNow() === "hidden") {
+      await revealNow();
+      return;
+    }
     await ensureVisible(false);
-    if (phaseNow() === "hidden") await revealNow();
-    else await toEdgeNow(false);
+    await toEdgeNow(false);
   });
 }
 
@@ -232,10 +236,11 @@ export function toggleVisibility(): Promise<void> {
   return run(async () => {
     const win = getCurrentWindow();
     if (autoHide()) {
-      if (phaseNow() === "hidden" || !(await win.isVisible())) {
+      if (phaseNow() === "hidden") {
+        await revealNow();
+      } else if (!(await win.isVisible())) {
         await ensureVisible(false);
-        if (phaseNow() === "hidden") await revealNow();
-        else await toEdgeNow(false);
+        await toEdgeNow(false);
       } else {
         await hideNow(true);
       }
