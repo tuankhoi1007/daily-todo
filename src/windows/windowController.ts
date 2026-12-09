@@ -10,6 +10,7 @@ import {
 
 export { primaryMonitor };
 import { hotZone, layoutFrame, nearestAnchor, PAD, type Rect, type WindowMode } from "../lib/layout";
+import { isMacPlatform } from "../lib/settings";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Anchor, WindowMaterial } from "../types";
@@ -154,10 +155,21 @@ export async function setWidgetVisible(visible: boolean): Promise<void> {
   await invoke("set_widget_visible", { visible }).catch(() => undefined);
 }
 
+/** Tallest macOS menu bar (notched MacBooks), in logical pixels. */
+const MAC_MENU_BAR = 38;
+
 function workArea(monitor: Monitor): Rect {
-  const position = monitor.workArea.position.toLogical(monitor.scaleFactor);
-  const size = monitor.workArea.size.toLogical(monitor.scaleFactor);
-  return { x: position.x, y: position.y, width: size.width, height: size.height };
+  const scale = monitor.scaleFactor;
+  const position = monitor.workArea.position.toLogical(scale);
+  const size = monitor.workArea.size.toLogical(scale);
+  const area = { x: position.x, y: position.y, width: size.width, height: size.height };
+  // Over a fullscreen app macOS reports no menu bar, yet it still slides down
+  // there. Keep that band free so the tab is not parked under it.
+  if (isMacPlatform() && monitor.workArea.position.y - monitor.position.y < scale) {
+    area.y += MAC_MENU_BAR;
+    area.height = Math.max(1, area.height - MAC_MENU_BAR);
+  }
+  return area;
 }
 
 function monitorAt(monitors: Monitor[], x: number, y: number): Monitor | null {
