@@ -13,7 +13,7 @@ import {
 export const DEFAULT_SHORTCUT = "CommandOrControl+Alt+Space";
 export const FALLBACK_SHORTCUT = "CommandOrControl+Alt+T";
 
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 5;
 
 export const DEFAULT_SETTINGS: Settings = {
   version: SETTINGS_VERSION,
@@ -31,10 +31,12 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcut: DEFAULT_SHORTCUT,
   autostart: false,
   doneCollapsed: false,
+  tourSeen: false,
 };
 
 export function sanitizeSettings(raw: unknown): Settings {
-  const value = raw && typeof raw === "object" ? (raw as Partial<Settings>) : {};
+  if (raw == null || typeof raw !== "object") return { ...DEFAULT_SETTINGS };
+  const value = raw as Partial<Settings>;
   const version = typeof value.version === "number" ? value.version : 1;
   // Version 1 saved acrylic as the default; move those users onto clear glass.
   const legacy = version < 2;
@@ -58,6 +60,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     shortcut: shortcut(value.shortcut),
     autostart: value.autostart === true,
     doneCollapsed: value.doneCollapsed === true,
+    tourSeen: version < 5 ? true : value.tourSeen === true,
   };
 }
 

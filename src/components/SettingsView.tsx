@@ -8,7 +8,7 @@ import { accentColors } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Anchor, CompletionEffect, SinkTint, ThemeMode, WindowMaterial } from "../types";
-import { commitSettings } from "../windows/actions";
+import { commitSettings, startGuide } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
 
@@ -140,6 +140,9 @@ export function SettingsView() {
           on={settings.autoHide}
           onChange={(autoHide) => void commitSettings({ autoHide })}
         />
+        <button type="button" className="text-btn guide-replay" onClick={() => void startGuide()}>
+          Xem lại hướng dẫn
+        </button>
         <Toggle
           label="Tự thu gọn khi mất focus"
           on={settings.collapseOnBlur}

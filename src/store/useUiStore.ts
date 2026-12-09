@@ -17,6 +17,7 @@ interface UiState {
   allDoneFlash: boolean;
   showAllDone: boolean;
   reducedMotion: boolean;
+  guideStep: number;
   setPhase: (phase: Phase) => void;
   setView: (view: View) => void;
   setHistoryDate: (date: string | null) => void;
@@ -28,6 +29,7 @@ interface UiState {
   setReady: (startupMs: number | null) => void;
   setBootError: (message: string) => void;
   setReducedMotion: (reduced: boolean) => void;
+  setGuideStep: (step: number) => void;
   flashAllDone: () => void;
 }
 
@@ -49,6 +51,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   allDoneFlash: false,
   showAllDone: false,
   reducedMotion: false,
+  guideStep: 0,
   setPhase: (phase) => set({ phase }),
   setView: (view) => set({ view, historyDate: view === "history" ? get().historyDate : null }),
   setHistoryDate: (historyDate) => set({ historyDate }),
@@ -60,6 +63,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setReady: (startupMs) => set({ ready: true, startupMs }),
   setBootError: (bootError) => set({ bootError, ready: true }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
+  setGuideStep: (guideStep) => set({ guideStep }),
   flashAllDone: () => {
     window.clearTimeout(flashTimer);
     window.clearTimeout(bannerTimer);

@@ -7,7 +7,7 @@ import { celebratePanel } from "./components/effects/SparkBurst";
 import { useSettingsStore } from "./store/useSettingsStore";
 import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
-import { bindWindowEvents, placeInitial, syncAutostart, toggleFromShortcut } from "./windows/actions";
+import { bindWindowEvents, placeInitial, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
 import { applyShortcut, setShortcutHandler } from "./windows/shortcuts";
 
 let started = false;
@@ -62,7 +62,8 @@ async function bootOnce(): Promise<void> {
   });
   primeTickSound();
   await useTaskStore.getState().init();
-  await placeInitial();
+  if (useSettingsStore.getState().settings.tourSeen) await placeInitial();
+  else await startGuide();
   await bindWindowEvents();
   scheduleMidnight();
   try {

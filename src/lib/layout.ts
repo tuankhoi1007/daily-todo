@@ -11,7 +11,7 @@ export interface Frame extends Rect {
   radius: number;
 }
 
-export type WindowMode = "edge" | "compact" | "expanded";
+export type WindowMode = "edge" | "compact" | "expanded" | "guide";
 
 /** Transparent room around the glass so its soft shadow is not clipped. */
 export const PAD = 8;
@@ -22,6 +22,7 @@ const SIZES: Record<WindowMode, { width: number; height: number; radius: number 
   edge: { width: 40, height: 112, radius: 20 },
   compact: { width: 300, height: 0, radius: 22 },
   expanded: { width: 380, height: 600, radius: 26 },
+  guide: { width: 332, height: 456, radius: 26 },
 };
 
 /** Content height of the hover card for a given number of task rows. */

@@ -32,6 +32,17 @@ describe("layoutFrame", () => {
     expect(compactHeight(40)).toBe(compactHeight(6));
   });
 
+  it("parks the guide on the same corner as the edge tab", () => {
+    for (const anchor of ["top-left", "top-right", "bottom-left", "bottom-right"] as const) {
+      const edge = layoutFrame("edge", anchor, work);
+      const guide = layoutFrame("guide", anchor, work);
+      if (anchor.endsWith("left")) expect(guide.x).toBe(edge.x);
+      else expect(guide.x + guide.width).toBe(edge.x + edge.width);
+      if (anchor.startsWith("top")) expect(guide.y).toBe(edge.y);
+      else expect(guide.y + guide.height).toBe(edge.y + edge.height);
+    }
+  });
+
   it("shrinks to stay inside a small work area", () => {
     const fitted = layoutFrame("expanded", "bottom-right", { x: 10, y: 20, width: 300, height: 400 });
     expect(fitted.x).toBeGreaterThanOrEqual(10);

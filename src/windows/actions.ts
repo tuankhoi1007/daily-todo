@@ -42,6 +42,7 @@ function phaseNow(): Phase {
 
 function modeNow(): WindowMode {
   const phase = phaseNow();
+  if (phase === "guide") return "guide";
   if (phase === "expanded") return "expanded";
   if (phase === "compact") return "compact";
   return "edge";
@@ -204,6 +205,7 @@ function stopLeaveWatch(): void {
 
 export function toggleFromShortcut(): Promise<void> {
   return run(async () => {
+    if (phaseNow() === "guide") return;
     const win = getCurrentWindow();
     if (!(await win.isVisible())) {
       await expandNow();
@@ -245,7 +247,7 @@ export function toggleVisibility(): Promise<void> {
   });
 }
 
-export async function placeInitial(): Promise<void> {
+async function placeAt(mode: WindowMode): Promise<void> {
   const { settings, update } = useSettingsStore.getState();
   await applyMaterial(settings.material);
   let monitor = await monitorByName(settings.monitorName);
@@ -254,17 +256,43 @@ export async function placeInitial(): Promise<void> {
     monitor = await primaryMonitor();
     if (settings.monitorName) anchor = "top-left";
   }
-  const name = await applyLayout("edge", anchor, monitor);
+  const name = await applyLayout(mode, anchor, monitor, mode === "compact" ? rowsNow() : 1);
   if (name !== settings.monitorName || anchor !== settings.anchor) {
     await update({ anchor, monitorName: name });
   }
-  if (settings.autoHide) {
+}
+
+export async function placeInitial(): Promise<void> {
+  await placeAt("edge");
+  if (autoHide()) {
     useUiStore.getState().setPhase("hidden");
     await setPassThrough(true);
   } else {
     useUiStore.getState().setPhase("edge");
   }
   await getCurrentWindow().setAlwaysOnTop(true);
+}
+
+/** First-run card, parked on the same corner the hidden tab uses. */
+export function startGuide(): Promise<void> {
+  return run(async () => {
+    stopLeaveWatch();
+    await placeAt("guide");
+    await setPassThrough(false);
+    useUiStore.getState().setGuideStep(0);
+    useUiStore.getState().setPhase("guide");
+    await getCurrentWindow().setAlwaysOnTop(true);
+    await ensureVisible(true);
+  });
+}
+
+async function finishGuideNow(): Promise<void> {
+  await useSettingsStore.getState().update({ tourSeen: true });
+  await restNow(true);
+}
+
+export function finishGuide(): Promise<void> {
+  return run(() => finishGuideNow());
 }
 
 export async function snapToNearest(): Promise<void> {

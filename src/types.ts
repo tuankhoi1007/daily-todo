@@ -18,7 +18,7 @@ export type View = "today" | "history" | "settings";
  * hidden = click-through until the cursor touches the screen edge,
  * edge = slim tab, compact = quick tick card, leaving = animating out.
  */
-export type Phase = "hidden" | "edge" | "compact" | "expanded" | "leaving";
+export type Phase = "hidden" | "edge" | "compact" | "expanded" | "guide" | "leaving";
 
 export interface Task {
   id: string;
@@ -51,6 +51,8 @@ export interface Settings {
   shortcut: string;
   autostart: boolean;
   doneCollapsed: boolean;
+  /** False until the first-run guide is finished or skipped. */
+  tourSeen: boolean;
 }
 
 export interface DayStat {

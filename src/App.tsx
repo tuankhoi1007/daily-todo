@@ -4,6 +4,7 @@ import { boot } from "./boot";
 import { CompactCard } from "./components/CompactCard";
 import { EdgeTab } from "./components/EdgeTab";
 import { ExpandedPanel } from "./components/ExpandedPanel";
+import { Guide } from "./components/Guide";
 import { useSettingsStore } from "./store/useSettingsStore";
 import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
@@ -19,7 +20,7 @@ export default function App() {
   const tasks = useTaskStore((state) => state.tasks);
   const allDone = tasks.length > 0 && tasks.every((task) => task.done);
   const anchor = useSettingsStore((state) => state.settings.anchor);
-  const lastShape = useRef<"edge" | "compact" | "expanded">("edge");
+  const lastShape = useRef<"edge" | "compact" | "expanded" | "guide">("edge");
 
   useEffect(() => {
     if (!inTauri) return;
@@ -54,12 +55,17 @@ export default function App() {
     );
   }
 
-  if (phase === "edge" || phase === "compact" || phase === "expanded") lastShape.current = phase;
+  if (phase === "edge" || phase === "compact" || phase === "expanded" || phase === "guide") lastShape.current = phase;
   const shape = lastShape.current;
   const motion = phase === "leaving" ? " leaving" : " entering";
-  const flags = shape === "expanded" ? "" : `${allDone ? " all-done" : ""}${flash ? " flash" : ""}`;
+  const flags = shape === "expanded" || shape === "guide" ? "" : `${allDone ? " all-done" : ""}${flash ? " flash" : ""}`;
   return (
-    <div className="stage" data-side={anchor.endsWith("right") ? "right" : "left"}>
+    <div className="stage" data-side={anchor.endsWith("right") ? "right" : "left"} data-anchor={anchor}>
+      {phase !== "hidden" && shape === "guide" && (
+        <div className={`glass glass-guide${motion}`}>
+          <Guide />
+        </div>
+      )}
       {phase !== "hidden" && shape === "edge" && (
         <div className={`glass glass-edge${motion}${flags}`}>
           <EdgeTab />
