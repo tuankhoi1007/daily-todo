@@ -16,6 +16,16 @@ static WIDGET_SHOWN: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "macos")]
 static PLACED: Mutex<Option<[i32; 4]>> = Mutex::new(None);
 
+/// Screens with no menu bar right now, because another app is fullscreen or
+/// the menu bar auto-hides: `[left, right, top, reach]` in cursor pixels.
+#[cfg(target_os = "macos")]
+static OPEN_TOPS: Mutex<Vec<[i32; 4]>> = Mutex::new(Vec::new());
+
+/// How far below a menu-bar-less screen top the strip may start and still be
+/// stretched up to it. Covers a top-anchored tab, never a bottom one.
+#[cfg(target_os = "macos")]
+const OPEN_TOP_REACH_PT: f64 = 96.0;
+
 /// Last frame, so a later focus or effect can re-clip without a new resize.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Clone)]
@@ -159,6 +169,21 @@ fn edge_strip_zone(x: i32, y: i32, w: i32, h: i32, scale: f64, right_side: bool)
     [left, y, strip * 2, h.max(1)]
 }
 
+/// Over a fullscreen app the menu bar is hidden, so the top corner is where
+/// the cursor lands. Stretch a top-anchored strip up to that screen's edge.
+/// Screens that still show a menu bar keep the short strip and its clear corner.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn reach_open_top(zone: [i32; 4], open_tops: &[[i32; 4]]) -> [i32; 4] {
+    let [x, y, w, h] = zone;
+    for &[left, right, top, reach] in open_tops {
+        let on_screen = x < right && x + w > left;
+        if on_screen && y >= top && y - top <= reach {
+            return [x, top, w, y + h - top];
+        }
+    }
+    zone
+}
+
 /// Polls the cursor so the widget can stay click-through while hidden.
 /// Emits `hot-edge` once per entry, after a short dwell so that flicking
 /// past the corner on the way to a browser tab does not pop it open.
@@ -177,10 +202,18 @@ fn watch_hot_zone(app: tauri::AppHandle) {
             let zone = *HOT_ZONE
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some([x, y, w, h]) = zone else {
+            let Some(zone) = zone else {
                 inside_polls = 0;
                 continue;
             };
+            #[cfg(target_os = "macos")]
+            let zone = reach_open_top(
+                zone,
+                &OPEN_TOPS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+            let [x, y, w, h] = zone;
             let Some((px, py)) = cursor_physical(&app) else {
                 continue;
             };
@@ -385,8 +418,50 @@ fn finish_window(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Records which screens have no menu bar on the active Space. NSScreen is
+/// main-thread only, so the hot-zone poller reads the result from `OPEN_TOPS`.
+#[cfg(target_os = "macos")]
+fn refresh_open_tops() {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSScreen;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let screens = NSScreen::screens(mtm).to_vec();
+    let Some(primary) = screens.first() else {
+        return;
+    };
+    // The cursor is flipped against the primary screen and scaled by it.
+    let primary_height = primary.frame().size.height;
+    let scale = primary.backingScaleFactor().max(1.0);
+    let px = |value: f64| (value * scale).round() as i32;
+    let open_tops: Vec<[i32; 4]> = screens
+        .iter()
+        .filter_map(|screen| {
+            let frame = screen.frame();
+            let visible = screen.visibleFrame();
+            let frame_top = frame.origin.y + frame.size.height;
+            let visible_top = visible.origin.y + visible.size.height;
+            if visible_top < frame_top - 0.5 {
+                return None;
+            }
+            Some([
+                px(frame.origin.x),
+                px(frame.origin.x + frame.size.width),
+                px(primary_height - frame_top),
+                px(OPEN_TOP_REACH_PT),
+            ])
+        })
+        .collect();
+    *OPEN_TOPS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = open_tops;
+}
+
 /// A Space swipe can order the window out. Pull it back onto the active Space
-/// while the widget is meant to be on screen.
+/// while the widget is meant to be on screen. The same tick notes which
+/// screens lost their menu bar, so a fullscreen Space opens from its corner.
 #[cfg(target_os = "macos")]
 fn follow_active_space(window: tauri::WebviewWindow) {
     std::thread::spawn(move || {
@@ -394,6 +469,7 @@ fn follow_active_space(window: tauri::WebviewWindow) {
             std::thread::sleep(Duration::from_millis(350));
             let queued = window.clone();
             let joined = queued.clone().run_on_main_thread(move || {
+                refresh_open_tops();
                 if !WIDGET_SHOWN.load(Ordering::SeqCst) {
                     return;
                 }
@@ -922,7 +998,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::edge_strip_zone;
+    use super::{edge_strip_zone, reach_open_top};
 
     #[test]
     fn left_strip_hugs_bezel_and_clears_traffic_lights() {
@@ -947,5 +1023,30 @@ mod tests {
         );
         assert!(w <= 20, "stays a thin strip on the right bezel");
         assert_eq!((y, h), (100, 256));
+    }
+
+    #[test]
+    fn fullscreen_corner_reaches_screen_top() {
+        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        let open = [[0, 3024, 0, 192]];
+        let [x, y, w, h] = reach_open_top(strip, &open);
+        assert_eq!((x, w), (strip[0], strip[2]), "stays a thin bezel strip");
+        assert_eq!(y, 0, "the top-left corner pixel is inside the zone");
+        assert_eq!(y + h, 100 + 256, "still ends at the bottom of the tab");
+    }
+
+    #[test]
+    fn corner_stays_clear_while_menu_bar_shows() {
+        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        assert_eq!(reach_open_top(strip, &[]), strip);
+    }
+
+    #[test]
+    fn bottom_tab_and_other_screens_are_left_alone() {
+        let bottom = edge_strip_zone(0, 1600, 112, 256, 2.0, false);
+        assert_eq!(reach_open_top(bottom, &[[0, 3024, 0, 192]]), bottom);
+        let second = edge_strip_zone(3024, 100, 112, 256, 2.0, false);
+        assert_eq!(reach_open_top(second, &[[3024, 6048, 0, 192]])[1], 0);
+        assert_eq!(reach_open_top(second, &[[-3024, 0, 0, 192]]), second);
     }
 }
