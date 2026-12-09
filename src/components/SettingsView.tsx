@@ -149,7 +149,7 @@ export function SettingsView() {
           onChange={(collapseOnBlur) => void commitSettings({ collapseOnBlur })}
         />
         <Toggle
-          label="Chạy cùng Windows"
+          label="Chạy khi đăng nhập"
           on={settings.autostart}
           onChange={(autostart) => void commitSettings({ autostart })}
         />

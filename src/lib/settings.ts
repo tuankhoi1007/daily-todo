@@ -65,7 +65,8 @@ export function sanitizeSettings(raw: unknown): Settings {
 }
 
 export function formatShortcut(shortcut: string): string {
-  return shortcut.replace("CommandOrControl", "Ctrl");
+  const mod = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform) ? "Cmd" : "Ctrl";
+  return shortcut.replace("CommandOrControl", mod);
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {

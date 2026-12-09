@@ -392,7 +392,7 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
       await syncAutostart(next.autostart);
     } catch (error) {
       await useSettingsStore.getState().update({ autostart: prev.autostart });
-      useTaskStore.getState().reportError(error, "Không đổi được chạy cùng Windows");
+      useTaskStore.getState().reportError(error, "Không đổi được chạy khi đăng nhập");
     }
   }
 }

@@ -42,7 +42,7 @@ export async function applyLayout(
       y: frame.y,
       width: frame.width,
       height: frame.height,
-      radius: material === "clear" ? 0 : frame.radius,
+      radius: frame.radius,
       pad: PAD,
       material,
       dark: document.documentElement.dataset.theme !== "light",

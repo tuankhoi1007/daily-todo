@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 static PREV_WNDPROC: OnceLock<isize> = OnceLock::new();
 
 /// Last frame, so a later focus or effect can re-clip without a new resize.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Clone)]
 struct Clip {
     width: f64,
@@ -17,7 +17,7 @@ struct Clip {
     dark: bool,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 static CLIP: Mutex<Option<Clip>> = Mutex::new(None);
 
 /// Rounded blur region DWM is still using. The empty clear-mode region is not stored.
@@ -59,7 +59,7 @@ fn place_window(
     let _ = window.set_title("");
     let _ = window.set_decorations(false);
     let _ = window.set_shadow(false);
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         *CLIP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Clip {
             width,
@@ -69,6 +69,9 @@ fn place_window(
             material,
             dark,
         });
+    }
+    #[cfg(target_os = "windows")]
+    {
         finish_window(&window);
         // The resize can land after the first clip and leave a square fringe.
         let later = window.clone();
@@ -77,7 +80,17 @@ fn place_window(
             finish_window(&later);
         });
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        // Vibrancy has to run on the AppKit main thread.
+        schedule_macos_finish(&window);
+        let later = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            schedule_macos_finish(&later);
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (radius, pad, material, dark);
     Ok(())
 }
@@ -93,11 +106,8 @@ fn set_hot_zone(zone: Option<[i32; 4]>) {
 /// Polls the cursor so the widget can stay click-through while hidden.
 /// Emits `hot-edge` once per entry, after a short dwell so that flicking
 /// past the corner on the way to a browser tab does not pop it open.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn watch_hot_zone(app: tauri::AppHandle) {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
     const DWELL_POLLS: u32 = 2;
     std::thread::spawn(move || {
         let mut inside_polls = 0u32;
@@ -108,11 +118,10 @@ fn watch_hot_zone(app: tauri::AppHandle) {
                 inside_polls = 0;
                 continue;
             };
-            let mut point = POINT::default();
-            if unsafe { GetCursorPos(&mut point) }.is_err() {
+            let Some((px, py)) = cursor_physical() else {
                 continue;
-            }
-            let inside = point.x >= x && point.y >= y && point.x < x + w && point.y < y + h;
+            };
+            let inside = px >= x && py >= y && px < x + w && py < y + h;
             if !inside {
                 inside_polls = 0;
                 continue;
@@ -125,6 +134,69 @@ fn watch_hot_zone(app: tauri::AppHandle) {
     });
 }
 
+#[cfg(target_os = "windows")]
+fn cursor_physical() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut point = POINT::default();
+    if unsafe { GetCursorPos(&mut point) }.is_err() {
+        return None;
+    }
+    Some((point.x, point.y))
+}
+
+/// Quartz reports the pointer from the bottom-left of the main display.
+/// The hot zone uses the same top-left physical pixels as the Win32 path.
+#[cfg(target_os = "macos")]
+fn cursor_physical() -> Option<(i32, i32)> {
+    #[repr(C)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    struct CGSize {
+        width: f64,
+        height: f64,
+    }
+    #[repr(C)]
+    struct CGRect {
+        origin: CGPoint,
+        size: CGSize,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreate(source: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+        fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayBounds(display: u32) -> CGRect;
+        fn CGDisplayPixelsHigh(display: u32) -> usize;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(cf: *const std::ffi::c_void);
+    }
+
+    unsafe {
+        let event = CGEventCreate(std::ptr::null_mut());
+        if event.is_null() {
+            return None;
+        }
+        let point = CGEventGetLocation(event);
+        CFRelease(event);
+        let display = CGMainDisplayID();
+        let bounds = CGDisplayBounds(display);
+        let pixels = CGDisplayPixelsHigh(display) as f64;
+        let points = bounds.size.height.max(1.0);
+        let scale = pixels / points;
+        let x = (point.x * scale).round() as i32;
+        let y = ((points - point.y) * scale).round() as i32;
+        Some((x, y))
+    }
+}
+
 #[tauri::command]
 fn hide_caption(window: tauri::WebviewWindow) {
     let _ = window.set_title("");
@@ -132,6 +204,8 @@ fn hide_caption(window: tauri::WebviewWindow) {
     let _ = window.set_shadow(false);
     #[cfg(target_os = "windows")]
     finish_window(&window);
+    #[cfg(target_os = "macos")]
+    schedule_macos_finish(&window);
 }
 
 /// Windows 11 puts the caption back when an undecorated window is activated
@@ -265,6 +339,55 @@ fn finish_window(window: &tauri::WebviewWindow) {
     }
     clear_window_region(hwnd);
     strip_native_chrome(window);
+}
+
+#[cfg(target_os = "macos")]
+fn schedule_macos_finish(window: &tauri::WebviewWindow) {
+    let window = window.clone();
+    let _ = window.run_on_main_thread(move || finish_window(&window));
+}
+
+/// macOS 26 uses Liquid Glass. Older releases fall back to vibrancy, and
+/// clear mode on those releases stays a transparent CSS pane.
+#[cfg(target_os = "macos")]
+fn finish_window(window: &tauri::WebviewWindow) {
+    use window_vibrancy::{
+        apply_liquid_glass, apply_vibrancy, clear_liquid_glass, clear_vibrancy, LiquidGlassOptions,
+        NSGlassEffectViewStyle, NSVisualEffectMaterial,
+    };
+
+    let _ = window.set_shadow(false);
+    let clip = CLIP
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let Some(clip) = clip else {
+        return;
+    };
+    let _ = clear_liquid_glass(window);
+    let _ = clear_vibrancy(window);
+    let style = match clip.material.as_str() {
+        "clear" => NSGlassEffectViewStyle::Clear,
+        "mica" => NSGlassEffectViewStyle::Sidebar,
+        _ => NSGlassEffectViewStyle::Regular,
+    };
+    let mut options = LiquidGlassOptions::new(style).opaque(false);
+    if clip.radius > 0.0 {
+        options = options.radius(clip.radius);
+    }
+    if apply_liquid_glass(window, options).is_ok() {
+        return;
+    }
+    if clip.material == "clear" {
+        return;
+    }
+    let vibrancy = match clip.material.as_str() {
+        "mica" => NSVisualEffectMaterial::Sidebar,
+        "acrylic" => NSVisualEffectMaterial::HudWindow,
+        _ => NSVisualEffectMaterial::UnderWindowBackground,
+    };
+    let radius = if clip.radius > 0.0 { Some(clip.radius) } else { None };
+    let _ = apply_vibrancy(window, vibrancy, None, radius);
 }
 
 #[cfg(target_os = "windows")]
@@ -505,7 +628,7 @@ pub fn run() {
         ])
         .setup(|app| {
             setup_tray(app)?;
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             watch_hot_zone(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
@@ -518,6 +641,16 @@ pub fn run() {
                     window.on_window_event(move |event| {
                         if matches!(event, tauri::WindowEvent::Focused(true)) {
                             finish_window(&watched);
+                        }
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    schedule_macos_finish(&window);
+                    let watched = window.clone();
+                    window.on_window_event(move |event| {
+                        if matches!(event, tauri::WindowEvent::Focused(true)) {
+                            schedule_macos_finish(&watched);
                         }
                     });
                 }
