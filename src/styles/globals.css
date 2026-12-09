@@ -58,6 +58,50 @@ button { cursor: pointer; }
 :root[data-material="clear"] .glass-panel { background: var(--glass-tint-panel); }
 .glass-guide { background: #16161f; }
 :root[data-theme="light"] .glass-guide { background: #f4f5fb; }
+:root[data-theme="light"][data-surface="island"] .glass-guide {
+  --text: rgba(18, 18, 28, 0.94);
+  --text-muted: rgba(18, 18, 28, 0.6);
+  --text-shadow: 0 1px 1px rgba(255, 255, 255, 0.55);
+  --chip: rgba(255, 255, 255, 0.4);
+  --chip-hover: rgba(255, 255, 255, 0.65);
+  --border: rgba(20, 20, 40, 0.12);
+  --input-bg: rgba(255, 255, 255, 0.5);
+  color: var(--text);
+}
+
+/* Dynamic Island while music plays: a black capsule, album color blooming out, a thin top highlight. */
+:root[data-surface="island"] .glass:not(.glass-guide):not(.all-done) {
+  background:
+    radial-gradient(85% 120% at 8% -10%, color-mix(in srgb, var(--accent-from) 82%, transparent), transparent 58%),
+    radial-gradient(80% 100% at 110% 120%, color-mix(in srgb, var(--accent-to) 70%, transparent), transparent 60%),
+    linear-gradient(180deg, rgba(32, 32, 36, 0.97), rgba(8, 8, 10, 0.98));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 12px 28px rgba(0, 0, 0, 0.42),
+    0 0 32px color-mix(in srgb, var(--accent-from) 48%, transparent);
+  color: #f5f5f7;
+}
+:root[data-surface="island"] .glass:not(.glass-guide)::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.9),
+    rgba(255, 255, 255, 0.12) 16%,
+    rgba(255, 255, 255, 0.03) 36%,
+    transparent 68%
+  );
+}
+:root[data-surface="island"] .glass:not(.glass-guide)::after {
+  background:
+    radial-gradient(70% 90% at 10% 0%, color-mix(in srgb, var(--accent-from) 75%, white), transparent 56%),
+    radial-gradient(55% 70% at 100% 100%, color-mix(in srgb, var(--accent-to) 65%, transparent), transparent 62%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  animation: island-breathe 3.4s ease-in-out infinite;
+}
+@keyframes island-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
 
 /* Specular rim: a 1px gradient ring, bright at the top-left and bottom-right. */
 .glass::before {
@@ -549,6 +593,11 @@ button { cursor: pointer; }
 }
 .anchor-grid { display: grid; grid-template-columns: 1fr 1fr; }
 .swatch { width: 28px; height: 28px; border-radius: 999px; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.island-sample {
+  height: 36px;
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 18px rgba(0, 0, 0, 0.28);
+}
 .swatch[aria-pressed="true"] { outline: 2px solid var(--accent-to); outline-offset: 2px; }
 
 .toggle-row { justify-content: space-between; padding: 4px 0; }
@@ -877,6 +926,7 @@ button { cursor: pointer; }
   .glow-ripple,
   .pr-fill,
   .glass-guide.leaving,
+  :root[data-surface="island"] .glass::after,
   .guide-beacon,
   .guide-cursor,
   .guide-next,

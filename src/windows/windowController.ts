@@ -11,6 +11,7 @@ import {
 export { primaryMonitor };
 import { hotZone, layoutFrame, nearestAnchor, PAD, type Rect, type WindowMode } from "../lib/layout";
 import { useSettingsStore } from "../store/useSettingsStore";
+import { useUiStore } from "../store/useUiStore";
 import type { Anchor, WindowMaterial } from "../types";
 
 export type { WindowMode };
@@ -30,11 +31,13 @@ export async function applyLayout(
   anchor: Anchor,
   monitor?: Monitor | null,
   rows = 1,
+  options?: { shown?: boolean },
 ): Promise<string | null> {
   const target = monitor ?? (await currentMonitor()) ?? (await primaryMonitor());
   if (!target) return null;
   const frame = layoutFrame(mode, anchor, workArea(target), rows);
-  const material = useSettingsStore.getState().settings.material;
+  const settings = useSettingsStore.getState().settings;
+  const shown = options?.shown ?? useUiStore.getState().phase !== "hidden";
   suppressSnap();
   try {
     await invoke("place_window", {
@@ -44,8 +47,10 @@ export async function applyLayout(
       height: frame.height,
       radius: frame.radius,
       pad: PAD,
-      material,
+      material: settings.material,
       dark: document.documentElement.dataset.theme !== "light",
+      flat: settings.surface === "island",
+      shown,
     });
   } catch (error) {
     console.error(error);
@@ -140,6 +145,11 @@ export async function stripFrame(): Promise<void> {
 
 export async function applyMaterial(material: WindowMaterial): Promise<void> {
   document.documentElement.dataset.material = material;
+}
+
+/** Drops or restores the native macOS sheet. Windows ignores this. */
+export async function setWidgetVisible(visible: boolean): Promise<void> {
+  await invoke("set_widget_visible", { visible }).catch(() => undefined);
 }
 
 function workArea(monitor: Monitor): Rect {

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { loadSettings } from "./db/settingsRepo";
-import { accentColors, applyAccent, applyTheme, prefersReducedMotion, watchSystemTheme } from "./lib/theme";
+import { loadSettings, saveSettings } from "./db/settingsRepo";
+import { accentColors, applyAccent, applySurface, applyTheme, prefersReducedMotion, watchSystemTheme } from "./lib/theme";
 import { msUntilNextLocalMidnight } from "./lib/date";
 import { primeTickSound } from "./lib/sound";
 import { celebratePanel } from "./components/effects/SparkBurst";
@@ -52,8 +52,10 @@ async function bootOnce(): Promise<void> {
   watchAllDone();
   const settings = await loadSettings();
   useSettingsStore.getState().replace(settings);
+  await saveSettings(settings).catch(() => undefined);
   applyTheme(settings.theme);
   applyAccent(settings);
+  applySurface(settings.surface);
   watchSystemTheme(() => useSettingsStore.getState().settings.theme);
   const reducedMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
   useUiStore.getState().setReducedMotion(reducedMedia.matches);

@@ -2,12 +2,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { formatShortcut } from "../lib/settings";
+import { formatShortcut, isMacPlatform } from "../lib/settings";
 import { playTick } from "../lib/sound";
 import { accentColors } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
-import type { Anchor, CompletionEffect, SinkTint, ThemeMode, WindowMaterial } from "../types";
+import type { Anchor, CompletionEffect, SinkTint, Surface, ThemeMode, WindowMaterial } from "../types";
 import { commitSettings, startGuide } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
@@ -27,6 +27,10 @@ const ACCENTS: { from: string; to: string; name: string }[] = [
   { from: "#2EE6A6", to: "#4FD1FF", name: "Ngọc" },
   { from: "#FF7A59", to: "#FFD166", name: "Cam" },
   { from: "#FF5C8A", to: "#C084FC", name: "Hồng" },
+  { from: "#FF375F", to: "#FF9F0A", name: "Đỏ" },
+  { from: "#0A84FF", to: "#5E5CE6", name: "Xanh" },
+  { from: "#30D158", to: "#64D2FF", name: "Lá" },
+  { from: "#FFD60A", to: "#FF375F", name: "Vàng" },
 ];
 
 const ANCHOR_LABELS: { id: Anchor; label: string }[] = [
@@ -81,6 +85,24 @@ export function SettingsView() {
 
       <section>
         <h2>Giao diện</h2>
+        <p className="hint">Kiểu màu</p>
+        <Segmented
+          value={settings.surface}
+          options={[
+            { id: "glass" as Surface, label: "Kính" },
+            { id: "island" as Surface, label: "Island" },
+          ]}
+          onChange={(surface) => void commitSettings({ surface })}
+        />
+        <div
+          className="island-sample"
+          style={{
+            background: `radial-gradient(90% 140% at 0% 0%, ${settings.accentFrom}cc, transparent 62%), radial-gradient(80% 120% at 100% 100%, ${settings.accentTo}bb, transparent 58%), linear-gradient(180deg, #2a2a2e, #09090b)`,
+          }}
+        />
+        <p className="hint">
+          Island là viên thuốc tối, màu nhấn loang ra như Dynamic Island khi đang phát nhạc.
+        </p>
         <p className="hint">Màu nhấn</p>
         <div className="swatches">
           {ACCENTS.map((accent) => (
@@ -180,6 +202,9 @@ export function SettingsView() {
         >
           {capturing ? "Nhấn tổ hợp phím…" : formatShortcut(settings.shortcut)}
         </button>
+        {isMacPlatform() && (
+          <p className="hint">⌥⌘Space mở ô tìm kiếm của Finder, nên phím tắt mặc định trên macOS là ⌥⇧⌘D.</p>
+        )}
       </section>
 
       <section>

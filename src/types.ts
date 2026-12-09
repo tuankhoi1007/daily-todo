@@ -13,6 +13,9 @@ export type WindowMaterial = (typeof MATERIALS)[number];
 export const THEMES = ["light", "dark", "system"] as const;
 export type ThemeMode = (typeof THEMES)[number];
 
+export const SURFACES = ["glass", "island"] as const;
+export type Surface = (typeof SURFACES)[number];
+
 export type View = "today" | "history" | "settings";
 /**
  * hidden = click-through until the cursor touches the screen edge,
@@ -46,6 +49,8 @@ export interface Settings {
   autoHide: boolean;
   material: WindowMaterial;
   theme: ThemeMode;
+  /** glass keeps the clear pane. island is a dark pill with a music-style color bloom. */
+  surface: Surface;
   accentFrom: string;
   accentTo: string;
   shortcut: string;

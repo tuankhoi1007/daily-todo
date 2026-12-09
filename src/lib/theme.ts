@@ -1,4 +1,4 @@
-import type { Settings, ThemeMode } from "../types";
+import type { Settings, Surface, ThemeMode } from "../types";
 
 export function applyTheme(theme: ThemeMode): void {
   const dark =
@@ -10,6 +10,10 @@ export function applyTheme(theme: ThemeMode): void {
 export function applyAccent(settings: Pick<Settings, "accentFrom" | "accentTo">): void {
   document.documentElement.style.setProperty("--accent-from", settings.accentFrom);
   document.documentElement.style.setProperty("--accent-to", settings.accentTo);
+}
+
+export function applySurface(surface: Surface): void {
+  document.documentElement.dataset.surface = surface;
 }
 
 export function watchSystemTheme(getTheme: () => ThemeMode): () => void {

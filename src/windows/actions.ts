@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { formatShortcut } from "../lib/settings";
-import { applyAccent, applyTheme, prefersReducedMotion } from "../lib/theme";
+import { applyAccent, applySurface, applyTheme, prefersReducedMotion } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
@@ -17,6 +17,7 @@ import {
   monitorByName,
   primaryMonitor,
   setPassThrough,
+  setWidgetVisible,
   snapSuppressed,
   stripFrame,
   type WindowMode,
@@ -81,6 +82,7 @@ async function toEdgeNow(fade: boolean): Promise<void> {
   const phase = phaseNow();
   if (phase === "edge") return;
   await setPassThrough(false);
+  if (phase === "hidden") await setWidgetVisible(true);
   if (phase !== "hidden") {
     if (fade) await fadeOut();
     await applyLayout("edge", anchorNow());
@@ -94,10 +96,11 @@ async function hideNow(fade: boolean): Promise<void> {
   const phase = phaseNow();
   if (phase === "hidden") return;
   if (fade) await fadeOut();
-  if (phase !== "edge") await applyLayout("edge", anchorNow());
   useUiStore.getState().setCompactIds([]);
   useUiStore.getState().setPhase("hidden");
+  if (phase !== "edge") await applyLayout("edge", anchorNow());
   await setPassThrough(true);
+  await setWidgetVisible(false);
 }
 
 /** Where the widget goes when the user is done with it. */
@@ -107,6 +110,7 @@ function restNow(fade: boolean): Promise<void> {
 
 async function revealNow(): Promise<void> {
   if (phaseNow() !== "hidden") return;
+  await setWidgetVisible(true);
   await ensureVisible(false);
   await toEdgeNow(false);
   if (autoHide()) startLeaveWatch("edge", EDGE_LEAVE_POLLS);
@@ -117,7 +121,7 @@ async function expandNow(options?: { focusAdd?: boolean; view?: View; openTaskId
   await setPassThrough(false);
   if (options?.view) useUiStore.getState().setView(options.view);
   if (phaseNow() !== "expanded") {
-    await applyLayout("expanded", anchorNow());
+    await applyLayout("expanded", anchorNow(), null, 1, { shown: true });
     useUiStore.getState().setPhase("expanded");
   }
   if (options?.openTaskId) {
@@ -153,7 +157,7 @@ export function openCompact(): Promise<void> {
       .map((task) => task.id);
     useUiStore.getState().setCompactIds(ids);
     await setPassThrough(false);
-    await applyLayout("compact", anchorNow(), null, ids.length);
+    await applyLayout("compact", anchorNow(), null, ids.length, { shown: true });
     useUiStore.getState().setPhase("compact");
     startLeaveWatch("compact", COMPACT_LEAVE_POLLS);
   });
@@ -247,7 +251,7 @@ export function toggleVisibility(): Promise<void> {
   });
 }
 
-async function placeAt(mode: WindowMode): Promise<void> {
+async function placeAt(mode: WindowMode, shown = true): Promise<void> {
   const { settings, update } = useSettingsStore.getState();
   await applyMaterial(settings.material);
   let monitor = await monitorByName(settings.monitorName);
@@ -256,19 +260,22 @@ async function placeAt(mode: WindowMode): Promise<void> {
     monitor = await primaryMonitor();
     if (settings.monitorName) anchor = "top-left";
   }
-  const name = await applyLayout(mode, anchor, monitor, mode === "compact" ? rowsNow() : 1);
+  const name = await applyLayout(mode, anchor, monitor, mode === "compact" ? rowsNow() : 1, { shown });
   if (name !== settings.monitorName || anchor !== settings.anchor) {
     await update({ anchor, monitorName: name });
   }
 }
 
 export async function placeInitial(): Promise<void> {
-  await placeAt("edge");
-  if (autoHide()) {
+  const hidden = autoHide();
+  await placeAt("edge", !hidden);
+  if (hidden) {
     useUiStore.getState().setPhase("hidden");
     await setPassThrough(true);
+    await setWidgetVisible(false);
   } else {
     useUiStore.getState().setPhase("edge");
+    await setWidgetVisible(true);
   }
   await getCurrentWindow().setAlwaysOnTop(true);
 }
@@ -367,8 +374,15 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
   const next = useSettingsStore.getState().settings;
   if (partial.theme) applyTheme(next.theme);
   if (partial.accentFrom || partial.accentTo) applyAccent(next);
+  if (partial.surface) applySurface(next.surface);
   if (partial.material) await applyMaterial(next.material);
-  if (partial.anchor || partial.material || partial.theme || typeof partial.autoHide === "boolean") {
+  if (
+    partial.anchor ||
+    partial.material ||
+    partial.theme ||
+    partial.surface ||
+    typeof partial.autoHide === "boolean"
+  ) {
     const name = await applyLayout(modeNow(), next.anchor, null, rowsNow());
     if (name !== next.monitorName) await useSettingsStore.getState().update({ monitorName: name });
   }

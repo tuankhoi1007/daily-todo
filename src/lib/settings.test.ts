@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeSettings } from "./settings";
+import { MAC_SHORTCUT, resolveShortcut, sanitizeSettings, WINDOWS_SHORTCUT } from "./settings";
 
 describe("sanitizeSettings tour", () => {
   it("shows the guide on a fresh install", () => {
@@ -13,5 +13,27 @@ describe("sanitizeSettings tour", () => {
   it("keeps a saved choice after the guide exists", () => {
     expect(sanitizeSettings({ version: 5, tourSeen: true }).tourSeen).toBe(true);
     expect(sanitizeSettings({ version: 5, tourSeen: false }).tourSeen).toBe(false);
+  });
+
+  it("keeps glass until Island is chosen", () => {
+    expect(sanitizeSettings(null).surface).toBe("glass");
+    expect(sanitizeSettings({ version: 5 }).surface).toBe("glass");
+    expect(sanitizeSettings({ version: 6, surface: "island" }).surface).toBe("island");
+  });
+});
+
+describe("macOS shortcut", () => {
+  it("leaves the Windows default on Ctrl+Alt+Space", () => {
+    expect(resolveShortcut(WINDOWS_SHORTCUT, 5, false)).toBe(WINDOWS_SHORTCUT);
+    expect(resolveShortcut(undefined, 6, false)).toBe(WINDOWS_SHORTCUT);
+  });
+
+  it("moves the old macOS default off Finder search", () => {
+    expect(resolveShortcut(WINDOWS_SHORTCUT, 5, true)).toBe(MAC_SHORTCUT);
+  });
+
+  it("keeps a shortcut someone already chose", () => {
+    expect(resolveShortcut("CommandOrControl+Alt+Shift+K", 5, true)).toBe("CommandOrControl+Alt+Shift+K");
+    expect(resolveShortcut(WINDOWS_SHORTCUT, 6, true)).toBe(WINDOWS_SHORTCUT);
   });
 });
