@@ -1,0 +1,370 @@
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { formatShortcut } from "../lib/settings";
+import { applyAccent, applyTheme, prefersReducedMotion } from "../lib/theme";
+import { useSettingsStore } from "../store/useSettingsStore";
+import { useTaskStore } from "../store/useTaskStore";
+import { useUiStore } from "../store/useUiStore";
+import type { Phase, Settings, View } from "../types";
+import { applyShortcut } from "./shortcuts";
+import {
+  applyLayout,
+  applyMaterial,
+  cursorOutside,
+  detectAnchor,
+  isNearFrame,
+  monitorByName,
+  primaryMonitor,
+  setPassThrough,
+  snapSuppressed,
+  stripFrame,
+  type WindowMode,
+} from "./windowController";
+
+const LEAVE_POLL_MS = 180;
+/** Polls outside the window before the tab slides away (about half a second). */
+const EDGE_LEAVE_POLLS = 3;
+const COMPACT_LEAVE_POLLS = 4;
+/** A tab shown from the tray hides again if the cursor never comes to it. */
+const UNTOUCHED_MS = 2500;
+
+let queue: Promise<void> = Promise.resolve();
+
+function run(task: () => Promise<void>): Promise<void> {
+  queue = queue.then(task, task);
+  return queue;
+}
+
+function phaseNow(): Phase {
+  return useUiStore.getState().phase;
+}
+
+function modeNow(): WindowMode {
+  const phase = phaseNow();
+  if (phase === "expanded") return "expanded";
+  if (phase === "compact") return "compact";
+  return "edge";
+}
+
+function rowsNow(): number {
+  return useUiStore.getState().compactIds.length;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function anchorNow() {
+  return useSettingsStore.getState().settings.anchor;
+}
+
+function autoHide(): boolean {
+  return useSettingsStore.getState().settings.autoHide;
+}
+
+async function ensureVisible(focus: boolean): Promise<void> {
+  const win = getCurrentWindow();
+  if (!(await win.isVisible())) await win.show();
+  if (focus) await win.setFocus();
+}
+
+async function fadeOut(): Promise<void> {
+  if (phaseNow() === "leaving") return;
+  useUiStore.getState().setPhase("leaving");
+  await delay(prefersReducedMotion() ? 0 : 160);
+}
+
+async function toEdgeNow(fade: boolean): Promise<void> {
+  stopLeaveWatch();
+  const phase = phaseNow();
+  if (phase === "edge") return;
+  await setPassThrough(false);
+  if (phase !== "hidden") {
+    if (fade) await fadeOut();
+    await applyLayout("edge", anchorNow());
+    useUiStore.getState().setCompactIds([]);
+  }
+  useUiStore.getState().setPhase("edge");
+}
+
+async function hideNow(fade: boolean): Promise<void> {
+  stopLeaveWatch();
+  const phase = phaseNow();
+  if (phase === "hidden") return;
+  if (fade) await fadeOut();
+  if (phase !== "edge") await applyLayout("edge", anchorNow());
+  useUiStore.getState().setCompactIds([]);
+  useUiStore.getState().setPhase("hidden");
+  await setPassThrough(true);
+}
+
+/** Where the widget goes when the user is done with it. */
+function restNow(fade: boolean): Promise<void> {
+  return autoHide() ? hideNow(fade) : toEdgeNow(fade);
+}
+
+async function revealNow(): Promise<void> {
+  if (phaseNow() !== "hidden") return;
+  await ensureVisible(false);
+  await toEdgeNow(false);
+  if (autoHide()) startLeaveWatch("edge", EDGE_LEAVE_POLLS);
+}
+
+async function expandNow(options?: { focusAdd?: boolean; view?: View; openTaskId?: string }): Promise<void> {
+  stopLeaveWatch();
+  await setPassThrough(false);
+  if (options?.view) useUiStore.getState().setView(options.view);
+  if (phaseNow() !== "expanded") {
+    await applyLayout("expanded", anchorNow());
+    useUiStore.getState().setPhase("expanded");
+  }
+  if (options?.openTaskId) {
+    useUiStore.getState().setView("today");
+    useUiStore.getState().setOpenTaskId(options.openTaskId);
+  }
+  if (options?.focusAdd) useUiStore.getState().requestAddFocus();
+  await ensureVisible(true);
+}
+
+export function expand(options?: { focusAdd?: boolean; view?: View; openTaskId?: string }): Promise<void> {
+  return run(() => expandNow(options));
+}
+
+export function collapse(): Promise<void> {
+  return run(() => restNow(true));
+}
+
+export function openSettings(): Promise<void> {
+  return run(() => expandNow({ view: "settings" }));
+}
+
+/** Click on the edge tab: open the quick tick card. */
+export function openCompact(): Promise<void> {
+  return run(async () => {
+    const phase = phaseNow();
+    if (phase !== "edge" && phase !== "hidden") return;
+    stopLeaveWatch();
+    const ids = useTaskStore
+      .getState()
+      .tasks.filter((task) => !task.done)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((task) => task.id);
+    useUiStore.getState().setCompactIds(ids);
+    await setPassThrough(false);
+    await applyLayout("compact", anchorNow(), null, ids.length);
+    useUiStore.getState().setPhase("compact");
+    startLeaveWatch("compact", COMPACT_LEAVE_POLLS);
+  });
+}
+
+export function closeCompact(): Promise<void> {
+  return restFrom("compact");
+}
+
+/** Rests only if nothing else moved the widget on in the meantime. */
+function restFrom(expected: Phase): Promise<void> {
+  return run(async () => {
+    if (phaseNow() !== expected) return;
+    await restNow(true);
+  });
+}
+
+let leaveTimer = 0;
+
+/**
+ * The webview does not reliably see the pointer leave a window it does not
+ * own focus for, so the tab and the quick card poll the cursor instead.
+ */
+function startLeaveWatch(phase: Phase, polls: number): void {
+  stopLeaveWatch();
+  const started = Date.now();
+  let entered = false;
+  let outsideCount = 0;
+  leaveTimer = window.setInterval(() => {
+    void cursorOutside()
+      .then((outside) => {
+        if (!outside) {
+          entered = true;
+          outsideCount = 0;
+          return;
+        }
+        if (!entered && Date.now() - started < UNTOUCHED_MS) return;
+        outsideCount += 1;
+        if (outsideCount >= polls) void restFrom(phase);
+      })
+      .catch(() => undefined);
+  }, LEAVE_POLL_MS);
+}
+
+function stopLeaveWatch(): void {
+  window.clearInterval(leaveTimer);
+  leaveTimer = 0;
+}
+
+export function toggleFromShortcut(): Promise<void> {
+  return run(async () => {
+    const win = getCurrentWindow();
+    if (!(await win.isVisible())) {
+      await expandNow();
+      return;
+    }
+    if (phaseNow() === "expanded") await restNow(true);
+    else await expandNow();
+  });
+}
+
+export function showCollapsed(): Promise<void> {
+  return run(async () => {
+    await ensureVisible(false);
+    if (phaseNow() === "hidden") await revealNow();
+    else await toEdgeNow(false);
+  });
+}
+
+export function toggleVisibility(): Promise<void> {
+  return run(async () => {
+    const win = getCurrentWindow();
+    if (autoHide()) {
+      if (phaseNow() === "hidden" || !(await win.isVisible())) {
+        await ensureVisible(false);
+        if (phaseNow() === "hidden") await revealNow();
+        else await toEdgeNow(false);
+      } else {
+        await hideNow(true);
+      }
+      return;
+    }
+    if (await win.isVisible()) {
+      await toEdgeNow(false);
+      await win.hide();
+      return;
+    }
+    await toEdgeNow(false);
+    await win.show();
+  });
+}
+
+export async function placeInitial(): Promise<void> {
+  const { settings, update } = useSettingsStore.getState();
+  await applyMaterial(settings.material);
+  let monitor = await monitorByName(settings.monitorName);
+  let anchor = settings.anchor;
+  if (!monitor) {
+    monitor = await primaryMonitor();
+    if (settings.monitorName) anchor = "top-left";
+  }
+  const name = await applyLayout("edge", anchor, monitor);
+  if (name !== settings.monitorName || anchor !== settings.anchor) {
+    await update({ anchor, monitorName: name });
+  }
+  if (settings.autoHide) {
+    useUiStore.getState().setPhase("hidden");
+    await setPassThrough(true);
+  } else {
+    useUiStore.getState().setPhase("edge");
+  }
+  await getCurrentWindow().setAlwaysOnTop(true);
+}
+
+export async function snapToNearest(): Promise<void> {
+  if (snapSuppressed() || phaseNow() === "hidden") return;
+  const detected = await detectAnchor();
+  if (!detected) return;
+  const mode = modeNow();
+  const current = useSettingsStore.getState().settings;
+  const samePlace = current.anchor === detected.anchor && current.monitorName === detected.monitor.name;
+  if (samePlace && (await isNearFrame(mode, detected.anchor, detected.monitor, rowsNow()))) return;
+  const name = await applyLayout(mode, detected.anchor, detected.monitor, rowsNow());
+  await useSettingsStore.getState().update({ anchor: detected.anchor, monitorName: name });
+}
+
+export async function bindWindowEvents(): Promise<() => void> {
+  const win = getCurrentWindow();
+  let timer = 0;
+  const unmoved = await win.onMoved(() => {
+    if (snapSuppressed()) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      void snapToNearest();
+    }, 180);
+  });
+  const unfocus = await win.onFocusChanged(({ payload: focused }) => {
+    if (focused) {
+      void stripFrame();
+      void useTaskStore.getState().maybeRollover();
+      return;
+    }
+    if (phaseNow() === "compact") {
+      void restFrom("compact");
+      return;
+    }
+    if (!useSettingsStore.getState().settings.collapseOnBlur) return;
+    if (phaseNow() === "expanded") void restFrom("expanded");
+  });
+  const unhot = await listen("hot-edge", () => {
+    void run(revealNow);
+  });
+  const untray = await listen<string>("tray-action", (event) => {
+    if (event.payload === "toggle-visibility") void toggleVisibility();
+    if (event.payload === "show") void showCollapsed();
+    if (event.payload === "expand") void expand();
+    if (event.payload === "settings") void openSettings();
+  });
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") void useTaskStore.getState().maybeRollover();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    window.clearTimeout(timer);
+    stopLeaveWatch();
+    unmoved();
+    unfocus();
+    unhot();
+    untray();
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
+export async function syncAutostart(wanted: boolean): Promise<void> {
+  const enabled = await isEnabled();
+  if (wanted === enabled) return;
+  if (wanted) await enable();
+  else await disable();
+}
+
+export async function commitSettings(partial: Partial<Settings>): Promise<void> {
+  const prev = useSettingsStore.getState().settings;
+  await useSettingsStore.getState().update(partial);
+  const next = useSettingsStore.getState().settings;
+  if (partial.theme) applyTheme(next.theme);
+  if (partial.accentFrom || partial.accentTo) applyAccent(next);
+  if (partial.material) await applyMaterial(next.material);
+  if (partial.anchor || partial.material || partial.theme || typeof partial.autoHide === "boolean") {
+    const name = await applyLayout(modeNow(), next.anchor, null, rowsNow());
+    if (name !== next.monitorName) await useSettingsStore.getState().update({ monitorName: name });
+  }
+  if (partial.autoHide === false && phaseNow() === "hidden") await run(() => toEdgeNow(false));
+  if (partial.shortcut) {
+    try {
+      const bound = await applyShortcut(next.shortcut);
+      if (bound !== next.shortcut) {
+        await useSettingsStore.getState().update({ shortcut: bound });
+        useTaskStore.getState().reportError(
+          new Error(`Phím tắt bị chiếm, đã chuyển sang ${formatShortcut(bound)}`),
+        );
+      }
+    } catch (error) {
+      await useSettingsStore.getState().update({ shortcut: prev.shortcut });
+      useTaskStore.getState().reportError(error, "Không đăng ký được phím tắt");
+    }
+  }
+  if (typeof partial.autostart === "boolean") {
+    try {
+      await syncAutostart(next.autostart);
+    } catch (error) {
+      await useSettingsStore.getState().update({ autostart: prev.autostart });
+      useTaskStore.getState().reportError(error, "Không đổi được chạy cùng Windows");
+    }
+  }
+}

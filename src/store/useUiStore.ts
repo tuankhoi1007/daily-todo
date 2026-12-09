@@ -1,0 +1,70 @@
+import { create } from "zustand";
+import type { Phase, View } from "../types";
+
+interface UiState {
+  phase: Phase;
+  view: View;
+  historyDate: string | null;
+  selectedId: string | null;
+  editingId: string | null;
+  openTaskId: string | null;
+  /** Tasks frozen into the hover card so ticked rows stay put until it closes. */
+  compactIds: string[];
+  focusAddTick: number;
+  ready: boolean;
+  bootError: string | null;
+  startupMs: number | null;
+  allDoneFlash: boolean;
+  showAllDone: boolean;
+  reducedMotion: boolean;
+  setPhase: (phase: Phase) => void;
+  setView: (view: View) => void;
+  setHistoryDate: (date: string | null) => void;
+  setSelectedId: (id: string | null) => void;
+  setEditingId: (id: string | null) => void;
+  setOpenTaskId: (id: string | null) => void;
+  setCompactIds: (ids: string[]) => void;
+  requestAddFocus: () => void;
+  setReady: (startupMs: number | null) => void;
+  setBootError: (message: string) => void;
+  setReducedMotion: (reduced: boolean) => void;
+  flashAllDone: () => void;
+}
+
+let flashTimer = 0;
+let bannerTimer = 0;
+
+export const useUiStore = create<UiState>((set, get) => ({
+  phase: "edge",
+  view: "today",
+  historyDate: null,
+  selectedId: null,
+  editingId: null,
+  openTaskId: null,
+  compactIds: [],
+  focusAddTick: 0,
+  ready: false,
+  bootError: null,
+  startupMs: null,
+  allDoneFlash: false,
+  showAllDone: false,
+  reducedMotion: false,
+  setPhase: (phase) => set({ phase }),
+  setView: (view) => set({ view, historyDate: view === "history" ? get().historyDate : null }),
+  setHistoryDate: (historyDate) => set({ historyDate }),
+  setSelectedId: (selectedId) => set({ selectedId }),
+  setEditingId: (editingId) => set({ editingId }),
+  setOpenTaskId: (openTaskId) => set({ openTaskId }),
+  setCompactIds: (compactIds) => set({ compactIds }),
+  requestAddFocus: () => set({ focusAddTick: get().focusAddTick + 1, view: "today" }),
+  setReady: (startupMs) => set({ ready: true, startupMs }),
+  setBootError: (bootError) => set({ bootError, ready: true }),
+  setReducedMotion: (reducedMotion) => set({ reducedMotion }),
+  flashAllDone: () => {
+    window.clearTimeout(flashTimer);
+    window.clearTimeout(bannerTimer);
+    set({ allDoneFlash: true, showAllDone: true });
+    flashTimer = window.setTimeout(() => set({ allDoneFlash: false }), 700);
+    bannerTimer = window.setTimeout(() => set({ showAllDone: false }), 1400);
+  },
+}));
