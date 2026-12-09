@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAC_SHORTCUT, resolveShortcut, sanitizeSettings, WINDOWS_SHORTCUT } from "./settings";
+import {
+  MAC_SHORTCUT,
+  resolveShortcut,
+  sanitizeSettings,
+  shortcutFromKeyboard,
+  WINDOWS_SHORTCUT,
+} from "./settings";
 
 describe("sanitizeSettings tour", () => {
   it("shows the guide on a fresh install", () => {
@@ -41,5 +47,33 @@ describe("macOS shortcut", () => {
   it("keeps a shortcut someone already chose", () => {
     expect(resolveShortcut("CommandOrControl+Alt+Shift+K", 5, true)).toBe("CommandOrControl+Alt+Shift+K");
     expect(resolveShortcut(WINDOWS_SHORTCUT, 6, true)).toBe(WINDOWS_SHORTCUT);
+  });
+});
+
+describe("shortcutFromKeyboard", () => {
+  it("keeps the letter when Option rewrites the key on macOS", () => {
+    expect(
+      shortcutFromKeyboard({
+        key: "∂",
+        code: "KeyD",
+        metaKey: true,
+        ctrlKey: false,
+        altKey: true,
+        shiftKey: true,
+      }),
+    ).toBe("CommandOrControl+Alt+Shift+D");
+  });
+
+  it("ignores a key that has no modifier", () => {
+    expect(
+      shortcutFromKeyboard({
+        key: "d",
+        code: "KeyD",
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
   });
 });

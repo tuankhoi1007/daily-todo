@@ -1,13 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { formatShortcut, isMacPlatform } from "../lib/settings";
+import { formatShortcut, isMacPlatform, shortcutFromKeyboard } from "../lib/settings";
 import { playTick } from "../lib/sound";
 import { accentColors } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Anchor, CompletionEffect, SinkTint, Surface, ThemeMode, WindowMaterial } from "../types";
+import { resumeShortcut, suspendShortcut } from "../windows/shortcuts";
 import { commitSettings, startGuide } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
@@ -45,6 +45,38 @@ export function SettingsView() {
   const startupMs = useUiStore((state) => state.startupMs);
   const [demoToken, setDemoToken] = useState(0);
   const [capturing, setCapturing] = useState(false);
+  const captureCommitted = useRef(false);
+
+  useEffect(() => {
+    if (!capturing) return;
+    captureCommitted.current = false;
+    void suspendShortcut();
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        setCapturing(false);
+        return;
+      }
+      const shortcut = shortcutFromKeyboard(event);
+      if (!shortcut) return;
+      captureCommitted.current = true;
+      setCapturing(false);
+      void commitSettings({ shortcut });
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".keycap")) return;
+      setCapturing(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+      if (!captureCommitted.current) void resumeShortcut();
+    };
+  }, [capturing]);
 
   const tryEffect = (effect: CompletionEffect) => {
     void commitSettings({ effect });
@@ -184,24 +216,15 @@ export function SettingsView() {
         <button
           type="button"
           className={capturing ? "keycap active" : "keycap"}
-          onClick={() => setCapturing(true)}
-          onBlur={() => setCapturing(false)}
-          onKeyDown={(event) => {
-            if (!capturing) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.key === "Escape") {
-              setCapturing(false);
-              return;
-            }
-            const shortcut = eventToShortcut(event);
-            if (!shortcut) return;
-            setCapturing(false);
-            void commitSettings({ shortcut });
-          }}
+          onClick={() => setCapturing((value) => !value)}
         >
           {capturing ? "Nhấn tổ hợp phím…" : formatShortcut(settings.shortcut)}
         </button>
+        <p className="hint">
+          {capturing
+            ? "Bấm tổ hợp muốn dùng. Esc để giữ phím cũ."
+            : "Bấm vào phím tắt rồi nhấn tổ hợp mới. Cần ít nhất một phím Ctrl, ⌘, Alt hoặc Shift."}
+        </p>
         {isMacPlatform() && (
           <p className="hint">⌥⌘Space mở ô tìm kiếm của Finder, nên phím tắt mặc định trên macOS là ⌥⇧⌘D.</p>
         )}
@@ -310,17 +333,3 @@ function Segmented<T extends string>({
   );
 }
 
-function eventToShortcut(event: ReactKeyboardEvent): string | null {
-  if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return null;
-  const parts: string[] = [];
-  if (event.ctrlKey || event.metaKey) parts.push("CommandOrControl");
-  if (event.altKey) parts.push("Alt");
-  if (event.shiftKey) parts.push("Shift");
-  let key: string | null = null;
-  if (event.key === " ") key = "Space";
-  else if (/^F\d{1,2}$/.test(event.key)) key = event.key;
-  else if (event.key.length === 1) key = event.key.toUpperCase();
-  if (!key || parts.length === 0) return null;
-  parts.push(key);
-  return parts.join("+");
-}

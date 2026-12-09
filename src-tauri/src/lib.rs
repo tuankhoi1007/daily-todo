@@ -385,6 +385,37 @@ fn finish_window(window: &tauri::WebviewWindow) {
     }
 }
 
+/// A Space swipe can order the window out. Pull it back onto the active Space
+/// while the widget is meant to be on screen.
+#[cfg(target_os = "macos")]
+fn follow_active_space(window: tauri::WebviewWindow) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(350));
+            let queued = window.clone();
+            let joined = queued.clone().run_on_main_thread(move || {
+                if !WIDGET_SHOWN.load(Ordering::SeqCst) {
+                    return;
+                }
+                let present = ns_window(&queued)
+                    .is_some_and(|ns| ns.isVisible() && ns.isOnActiveSpace());
+                if present {
+                    return;
+                }
+                configure_macos_window(&queued);
+                if let Some(ns) = ns_window(&queued) {
+                    ns.setAlphaValue(1.0);
+                    ns.setIgnoresMouseEvents(false);
+                    ns.orderFrontRegardless();
+                }
+            });
+            if joined.is_err() {
+                break;
+            }
+        }
+    });
+}
+
 #[cfg(target_os = "macos")]
 fn schedule_macos_finish(window: &tauri::WebviewWindow) {
     let queued = window.clone();
@@ -443,10 +474,11 @@ fn configure_macos_window(window: &tauri::WebviewWindow) {
     let Some(ns) = ns_window(window) else {
         return;
     };
+    // Stationary pins the window to the Space where it first appeared, so a
+    // swipe to another desktop or fullscreen Space leaves it behind.
     ns.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
             | NSWindowCollectionBehavior::FullScreenAuxiliary
-            | NSWindowCollectionBehavior::Stationary
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
     ns.setLevel(NSStatusWindowLevel);
@@ -873,6 +905,7 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 {
                     schedule_macos_finish(&window);
+                    follow_active_space(window.clone());
                     let watched = window.clone();
                     window.on_window_event(move |event| {
                         if matches!(event, tauri::WindowEvent::Focused(true)) {

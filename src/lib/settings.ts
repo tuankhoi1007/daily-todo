@@ -102,6 +102,41 @@ function color(value: unknown, fallback: string): string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
 }
 
+export interface ShortcutKey {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * Builds a global-shortcut string. Uses `code` so Option on macOS does not
+ * turn the letter into a special character the shortcut registrar rejects.
+ */
+export function shortcutFromKeyboard(event: ShortcutKey): string | null {
+  if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return null;
+  const parts: string[] = [];
+  if (event.ctrlKey || event.metaKey) parts.push("CommandOrControl");
+  if (event.altKey) parts.push("Alt");
+  if (event.shiftKey) parts.push("Shift");
+  const key = shortcutKeyName(event);
+  if (!key || parts.length === 0) return null;
+  parts.push(key);
+  return parts.join("+");
+}
+
+function shortcutKeyName(event: ShortcutKey): string | null {
+  if (event.code === "Space" || event.key === " ") return "Space";
+  if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3);
+  if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5);
+  if (/^F\d{1,2}$/.test(event.code)) return event.code;
+  if (/^F\d{1,2}$/.test(event.key)) return event.key;
+  if (event.key.length === 1 && /^[a-zA-Z0-9]$/.test(event.key)) return event.key.toUpperCase();
+  return null;
+}
+
 /** Keeps a shortcut the user picked. The old macOS default is Finder's search, so that one moves. */
 export function resolveShortcut(value: unknown, version: number, mac = isMacPlatform()): string {
   const fallback = defaultShortcut(mac);
