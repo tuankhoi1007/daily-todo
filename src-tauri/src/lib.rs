@@ -343,8 +343,8 @@ fn finish_window(window: &tauri::WebviewWindow) {
 
 #[cfg(target_os = "macos")]
 fn schedule_macos_finish(window: &tauri::WebviewWindow) {
-    let window = window.clone();
-    let _ = window.run_on_main_thread(move || finish_window(&window));
+    let queued = window.clone();
+    let _ = queued.clone().run_on_main_thread(move || finish_window(&queued));
 }
 
 /// macOS 26 uses Liquid Glass. Older releases fall back to vibrancy, and
