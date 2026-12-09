@@ -420,6 +420,8 @@ fn finish_window(window: &tauri::WebviewWindow) {
 
 /// Records which screens have no menu bar on the active Space. NSScreen is
 /// main-thread only, so the hot-zone poller reads the result from `OPEN_TOPS`.
+/// macOS keeps reporting the menu bar in `visibleFrame` while another app is
+/// fullscreen, so the windows on screen are checked as well.
 #[cfg(target_os = "macos")]
 fn refresh_open_tops() {
     use objc2::MainThreadMarker;
@@ -436,27 +438,163 @@ fn refresh_open_tops() {
     let primary_height = primary.frame().size.height;
     let scale = primary.backingScaleFactor().max(1.0);
     let px = |value: f64| (value * scale).round() as i32;
+    // Top-left points, the same space CGWindowList reports window bounds in.
+    let rects: Vec<[f64; 4]> = screens
+        .iter()
+        .map(|screen| {
+            let frame = screen.frame();
+            [
+                frame.origin.x,
+                primary_height - (frame.origin.y + frame.size.height),
+                frame.size.width,
+                frame.size.height,
+            ]
+        })
+        .collect();
+    let windows = other_app_windows();
     let open_tops: Vec<[i32; 4]> = screens
         .iter()
-        .filter_map(|screen| {
+        .zip(&rects)
+        .filter_map(|(screen, &rect)| {
             let frame = screen.frame();
             let visible = screen.visibleFrame();
             let frame_top = frame.origin.y + frame.size.height;
             let visible_top = visible.origin.y + visible.size.height;
-            if visible_top < frame_top - 0.5 {
+            let auto_hidden = visible_top >= frame_top - 0.5;
+            if !auto_hidden && !fullscreen_on(rect, &windows, &rects) {
                 return None;
             }
-            Some([
-                px(frame.origin.x),
-                px(frame.origin.x + frame.size.width),
-                px(primary_height - frame_top),
-                px(OPEN_TOP_REACH_PT),
-            ])
+            let [x, y, w, _] = rect;
+            Some([px(x), px(x + w), px(y), px(OPEN_TOP_REACH_PT)])
         })
         .collect();
     *OPEN_TOPS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = open_tops;
+}
+
+/// True when another app is fullscreen on this screen in the active Space:
+/// one of its windows fills the whole screen, menu bar band included, or its
+/// hidden fullscreen title bar is parked right above the screen's top edge.
+/// Rects are `[x, y, w, h]` in top-left points.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn fullscreen_on(screen: [f64; 4], windows: &[[f64; 4]], screens: &[[f64; 4]]) -> bool {
+    const SLACK: f64 = 1.0;
+    let [sx, sy, sw, sh] = screen;
+    let near = |a: f64, b: f64| (a - b).abs() <= SLACK;
+    let on_any_screen = |[wx, wy, ww, wh]: [f64; 4]| {
+        screens.iter().any(|&[x, y, w, h]| {
+            wx < x + w - SLACK && wx + ww > x + SLACK && wy < y + h - SLACK && wy + wh > y + SLACK
+        })
+    };
+    windows.iter().any(|&window| {
+        let [wx, wy, ww, wh] = window;
+        let spans_width = near(wx, sx) && ww >= sw - SLACK;
+        let fills = spans_width && near(wy, sy) && wh >= sh - SLACK;
+        let title_bar_above = spans_width && near(wy + wh, sy) && !on_any_screen(window);
+        fills || title_bar_above
+    })
+}
+
+/// Bounds of the normal-level windows of other apps on the active Space,
+/// in top-left points.
+#[cfg(target_os = "macos")]
+fn other_app_windows() -> Vec<[f64; 4]> {
+    use macos_cg::*;
+
+    let own_pid = std::process::id() as i64;
+    let mut found = Vec::new();
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
+        if list.is_null() {
+            return found;
+        }
+        for index in 0..CFArrayGetCount(list) {
+            let info = CFArrayGetValueAtIndex(list, index);
+            if info.is_null() {
+                continue;
+            }
+            let (Some(layer), Some(pid)) = (
+                number(CFDictionaryGetValue(info, kCGWindowLayer)),
+                number(CFDictionaryGetValue(info, kCGWindowOwnerPID)),
+            ) else {
+                continue;
+            };
+            if layer != 0 || pid == own_pid {
+                continue;
+            }
+            let bounds = CFDictionaryGetValue(info, kCGWindowBounds);
+            let mut rect = CGRect::default();
+            if !bounds.is_null() && CGRectMakeWithDictionaryRepresentation(bounds, &mut rect) {
+                found.push([rect.origin.x, rect.origin.y, rect.size.width, rect.size.height]);
+            }
+        }
+        CFRelease(list);
+    }
+    found
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn number(value: macos_cg::CFTypeRef) -> Option<i64> {
+    let mut out = 0i64;
+    if value.is_null() {
+        return None;
+    }
+    let ok = unsafe {
+        macos_cg::CFNumberGetValue(value, macos_cg::NUMBER_SINT64, (&mut out as *mut i64).cast())
+    };
+    (ok != 0).then_some(out)
+}
+
+/// The few CoreGraphics / CoreFoundation calls the window check needs.
+#[cfg(target_os = "macos")]
+#[allow(non_upper_case_globals)]
+mod macos_cg {
+    use std::ffi::c_void;
+
+    pub type CFTypeRef = *const c_void;
+    pub const ON_SCREEN_ONLY: u32 = 1 << 0;
+    pub const EXCLUDE_DESKTOP: u32 = 1 << 4;
+    pub const NUMBER_SINT64: isize = 4;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct CGPoint {
+        pub x: f64,
+        pub y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct CGSize {
+        pub width: f64,
+        pub height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct CGRect {
+        pub origin: CGPoint,
+        pub size: CGSize,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        pub static kCGWindowLayer: CFTypeRef;
+        pub static kCGWindowBounds: CFTypeRef;
+        pub static kCGWindowOwnerPID: CFTypeRef;
+        pub fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFTypeRef;
+        pub fn CGRectMakeWithDictionaryRepresentation(dict: CFTypeRef, rect: *mut CGRect) -> bool;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        pub fn CFArrayGetCount(array: CFTypeRef) -> isize;
+        pub fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> CFTypeRef;
+        pub fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+        pub fn CFNumberGetValue(number: CFTypeRef, kind: isize, out: *mut c_void) -> u8;
+        pub fn CFRelease(value: CFTypeRef);
+    }
 }
 
 /// A Space swipe can order the window out. Pull it back onto the active Space
@@ -470,6 +608,9 @@ fn follow_active_space(window: tauri::WebviewWindow) {
             let queued = window.clone();
             let joined = queued.clone().run_on_main_thread(move || {
                 refresh_open_tops();
+                if let Some(ns) = ns_window(&queued) {
+                    make_panel(ns);
+                }
                 if !WIDGET_SHOWN.load(Ordering::SeqCst) {
                     return;
                 }
@@ -550,6 +691,7 @@ fn configure_macos_window(window: &tauri::WebviewWindow) {
     let Some(ns) = ns_window(window) else {
         return;
     };
+    make_panel(ns);
     // Stationary pins the window to the Space where it first appeared, so a
     // swipe to another desktop or fullscreen Space leaves it behind.
     ns.setCollectionBehavior(
@@ -559,6 +701,64 @@ fn configure_macos_window(window: &tauri::WebviewWindow) {
     );
     ns.setLevel(NSStatusWindowLevel);
     ns.setHidesOnDeactivate(false);
+}
+
+/// macOS only lets a non-activating panel sit over another app's fullscreen
+/// Space. A plain NSWindow is kept off it whatever its Space flags, and still
+/// reports `isOnActiveSpace`. Tauri builds a plain window, so its class is
+/// swapped once for an NSPanel subclass, as tauri-nspanel does. tao can reset
+/// the style mask later, so the non-activating bit is checked on every call.
+#[cfg(target_os = "macos")]
+fn make_panel(ns: &objc2_app_kit::NSWindow) {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::sel;
+    use objc2_app_kit::NSWindowStyleMask;
+
+    const PANEL: &std::ffi::CStr = c"GlassDailyPanel";
+    static PANEL_CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
+
+    extern "C-unwind" fn can_become_key(_this: &AnyObject, _cmd: Sel) -> Bool {
+        // A borderless panel refuses key status, which would block typing.
+        Bool::YES
+    }
+
+    let object: &AnyObject = ns.as_ref();
+    let current = object.class();
+    if current.name() != PANEL {
+        let panel = PANEL_CLASS.get_or_init(|| {
+            let superclass = AnyClass::get(c"NSPanel")?;
+            let mut builder = ClassBuilder::new(PANEL, superclass)?;
+            unsafe {
+                builder.add_method(
+                    sel!(canBecomeKeyWindow),
+                    can_become_key as extern "C-unwind" fn(_, _) -> _,
+                );
+            }
+            // tao keeps its own state after NSWindow's fields. Pad the panel to
+            // the same size so that memory stays where tao expects it.
+            let pad = current
+                .instance_size()
+                .saturating_sub(superclass.instance_size());
+            for index in 0..pad {
+                let name = std::ffi::CString::new(format!("_glass_pad{index}")).ok()?;
+                builder.add_ivar::<u8>(&name);
+            }
+            Some(builder.register())
+        });
+        let Some(panel) = *panel else {
+            return;
+        };
+        if panel.instance_size() != current.instance_size() {
+            return;
+        }
+        unsafe {
+            AnyObject::set_class(object, panel);
+        }
+    }
+    let mask = ns.styleMask();
+    if !mask.contains(NSWindowStyleMask::NonactivatingPanel) {
+        ns.setStyleMask(mask | NSWindowStyleMask::NonactivatingPanel);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -998,7 +1198,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{edge_strip_zone, reach_open_top};
+    use super::{edge_strip_zone, fullscreen_on, reach_open_top};
 
     #[test]
     fn left_strip_hugs_bezel_and_clears_traffic_lights() {
@@ -1048,5 +1248,29 @@ mod tests {
         let second = edge_strip_zone(3024, 100, 112, 256, 2.0, false);
         assert_eq!(reach_open_top(second, &[[3024, 6048, 0, 192]])[1], 0);
         assert_eq!(reach_open_top(second, &[[-3024, 0, 0, 192]]), second);
+    }
+
+    const SCREEN: [f64; 4] = [0.0, 0.0, 1440.0, 900.0];
+
+    #[test]
+    fn fullscreen_window_or_its_hidden_title_bar_counts() {
+        let screens = [SCREEN];
+        assert!(fullscreen_on(SCREEN, &[[0.0, 0.0, 1440.0, 900.0]], &screens));
+        assert!(fullscreen_on(SCREEN, &[[0.0, -32.0, 1440.0, 32.0]], &screens));
+    }
+
+    #[test]
+    fn normal_and_zoomed_windows_do_not_count() {
+        let screens = [SCREEN];
+        let zoomed = [0.0, 30.0, 1440.0, 870.0];
+        let small = [100.0, 60.0, 800.0, 600.0];
+        assert!(!fullscreen_on(SCREEN, &[zoomed, small], &screens));
+    }
+
+    #[test]
+    fn window_on_a_display_stacked_above_is_not_a_title_bar() {
+        let above = [0.0, -900.0, 1440.0, 900.0];
+        let screens = [SCREEN, above];
+        assert!(!fullscreen_on(SCREEN, &[above], &screens));
     }
 }

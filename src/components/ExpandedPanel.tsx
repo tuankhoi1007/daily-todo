@@ -3,7 +3,6 @@ import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import { collapse } from "../windows/actions";
-import { AllDone } from "./effects/AllDone";
 import { Header } from "./Header";
 import { HistoryView } from "./HistoryView";
 import { QuickAdd } from "./QuickAdd";
@@ -90,7 +89,6 @@ export function ExpandedPanel() {
         {view === "history" && <HistoryView />}
         {view === "settings" && <SettingsView />}
       </div>
-      <AllDone />
       <UndoToast />
     </div>
   );
