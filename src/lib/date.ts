@@ -44,3 +44,26 @@ export function carryLabel(carriedFrom: string | null, today: string, done: bool
   if (days === 1) return "từ hôm qua";
   return `trễ ${days} ngày`;
 }
+
+/** The local calendar day `days` after `iso` (negative goes back). */
+export function addDays(iso: string, days: number): string {
+  const date = parseLocalDate(iso);
+  date.setDate(date.getDate() + days);
+  return localToday(date);
+}
+
+/** Short day name for the add box and the upcoming list. */
+export function dayLabel(iso: string, today: string): string {
+  const days = daysBetween(today, iso);
+  if (days === 0) return "Hôm nay";
+  if (days === 1) return "Ngày mai";
+  const date = parseLocalDate(iso);
+  const short = `${date.getDate()}/${date.getMonth() + 1}`;
+  if (days > 1 && days < 7) return `${WEEKDAYS[date.getDay()]}, ${short}`;
+  return date.getFullYear() === parseLocalDate(today).getFullYear() ? short : `${short}/${date.getFullYear()}`;
+}
+
+/** Days offered in the add box: today, tomorrow and the rest of the coming week. */
+export function dayChoices(today: string, count = 7): string[] {
+  return Array.from({ length: count }, (_, index) => addDays(today, index));
+}

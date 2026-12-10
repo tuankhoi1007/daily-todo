@@ -11,13 +11,16 @@ interface UndoState {
 interface TaskState {
   today: string;
   tasks: Task[];
+  /** Tasks planned for a later day. They join `tasks` when their day comes. */
+  upcoming: Task[];
   history: DayStat[];
   historyTasks: Task[];
   error: string | null;
   undo: UndoState | null;
   init: () => Promise<void>;
   maybeRollover: () => Promise<void>;
-  add: (title: string) => Promise<void>;
+  add: (title: string, date?: string) => Promise<Task | null>;
+  moveToToday: (id: string) => Promise<void>;
   toggle: (id: string) => Promise<void>;
   rename: (id: string, title: string) => Promise<void>;
   updateNote: (id: string, note: string) => Promise<void>;
@@ -43,6 +46,16 @@ function byOrder(a: Task, b: Task): number {
   return a.sortOrder - b.sortOrder;
 }
 
+function byDay(a: Task, b: Task): number {
+  return a.date.localeCompare(b.date) || a.sortOrder - b.sortOrder;
+}
+
+/** Puts a task back into whichever list its day belongs to. */
+function restore(task: Task, today: string, tasks: Task[], upcoming: Task[]): { tasks: Task[]; upcoming: Task[] } {
+  if (task.date > today) return { tasks, upcoming: [...upcoming, task].sort(byDay) };
+  return { tasks: [...tasks, { ...task, date: today }].sort(byOrder), upcoming };
+}
+
 export const useTaskStore = create<TaskState>((set, get) => {
   const fail = (error: unknown, fallback = "Không lưu được. Đã hoàn tác.") => {
     window.clearTimeout(errorTimer);
@@ -59,7 +72,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
     try {
       await tasksRepo.remove(pending.task.id);
     } catch (error) {
-      set({ tasks: [...get().tasks, pending.task].sort(byOrder) });
+      set(restore(pending.task, get().today, get().tasks, get().upcoming));
       fail(error);
     }
   };
@@ -67,6 +80,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
   return {
     today: localToday(),
     tasks: [],
+    upcoming: [],
     history: [],
     historyTasks: [],
     error: null,
@@ -76,44 +90,70 @@ export const useTaskStore = create<TaskState>((set, get) => {
     init: async () => {
       const today = localToday();
       await tasksRepo.rollover(today);
-      const tasks = await tasksRepo.listByDate(today);
-      set({ today, tasks });
+      const [tasks, upcoming] = await Promise.all([tasksRepo.listByDate(today), tasksRepo.listAfter(today)]);
+      set({ today, tasks, upcoming });
     },
     maybeRollover: async () => {
       const today = localToday();
       if (today === get().today) return;
       await tasksRepo.rollover(today);
-      const tasks = await tasksRepo.listByDate(today);
+      const [tasks, upcoming] = await Promise.all([tasksRepo.listByDate(today), tasksRepo.listAfter(today)]);
       const undoId = get().undo?.task.id;
       set({
         today,
         tasks: undoId ? tasks.filter((task) => task.id !== undoId) : tasks,
+        upcoming: undoId ? upcoming.filter((task) => task.id !== undoId) : upcoming,
       });
     },
-    add: async (title) => {
+    add: async (title, date) => {
       const trimmed = title.trim();
-      if (!trimmed) return;
-      const prev = get().tasks;
+      if (!trimmed) return null;
+      const today = get().today;
+      // A day already gone would roll straight back to today, so it lands there.
+      const day = date && date > today ? date : today;
+      const later = day > today;
+      const prevTasks = get().tasks;
+      const prevUpcoming = get().upcoming;
       const now = new Date().toISOString();
-      const open = prev.filter((task) => !task.done);
+      const siblings = later ? prevUpcoming.filter((task) => task.date === day) : prevTasks.filter((task) => !task.done);
       const task: Task = {
         id: crypto.randomUUID(),
         title: trimmed,
         note: "",
-        date: get().today,
+        date: day,
         done: false,
         doneAt: null,
-        sortOrder: (open[open.length - 1]?.sortOrder ?? 0) + 1000,
+        sortOrder: (siblings[siblings.length - 1]?.sortOrder ?? 0) + 1000,
         carriedFrom: null,
         carryCount: 0,
         createdAt: now,
         updatedAt: now,
       };
-      set({ tasks: [...prev, task] });
+      if (later) set({ upcoming: [...prevUpcoming, task].sort(byDay) });
+      else set({ tasks: [...prevTasks, task] });
       try {
         await tasksRepo.insert(task);
+        return task;
       } catch (error) {
-        set({ tasks: prev });
+        set({ tasks: prevTasks, upcoming: prevUpcoming });
+        fail(error);
+        return null;
+      }
+    },
+    moveToToday: async (id) => {
+      const prevTasks = get().tasks;
+      const prevUpcoming = get().upcoming;
+      const task = prevUpcoming.find((item) => item.id === id);
+      if (!task) return;
+      const now = new Date().toISOString();
+      const open = prevTasks.filter((item) => !item.done);
+      const sortOrder = (open[open.length - 1]?.sortOrder ?? 0) + 1000;
+      const moved: Task = { ...task, date: get().today, done: false, doneAt: null, sortOrder, updatedAt: now };
+      set({ upcoming: prevUpcoming.filter((item) => item.id !== id), tasks: [...prevTasks, moved] });
+      try {
+        await tasksRepo.bringToToday(id, get().today, sortOrder, now);
+      } catch (error) {
+        set({ tasks: prevTasks, upcoming: prevUpcoming });
         fail(error);
       }
     },
@@ -166,7 +206,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
       }
     },
     remove: (id) => {
-      const task = get().tasks.find((item) => item.id === id);
+      const task = get().tasks.find((item) => item.id === id) ?? get().upcoming.find((item) => item.id === id);
       if (!task) return;
       void flushUndo();
       const timer = window.setTimeout(() => {
@@ -174,6 +214,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
       }, 5000);
       set({
         tasks: get().tasks.filter((item) => item.id !== id),
+        upcoming: get().upcoming.filter((item) => item.id !== id),
         undo: { task, timer },
       });
     },
@@ -181,8 +222,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
       const pending = get().undo;
       if (!pending) return;
       window.clearTimeout(pending.timer);
-      const task = { ...pending.task, date: get().today };
-      set({ undo: null, tasks: [...get().tasks, task].sort(byOrder) });
+      set({ undo: null, ...restore(pending.task, get().today, get().tasks, get().upcoming) });
     },
     reorder: async (ids) => {
       const prev = get().tasks;

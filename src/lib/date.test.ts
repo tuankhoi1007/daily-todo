@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carryLabel, daysBetween, localToday, msUntilNextLocalMidnight } from "./date";
+import { addDays, carryLabel, dayChoices, dayLabel, daysBetween, localToday, msUntilNextLocalMidnight } from "./date";
 
 describe("localToday", () => {
   it("uses the local calendar day around midnight", () => {
@@ -35,5 +35,27 @@ describe("carryLabel", () => {
     expect(carryLabel("2026-12-08", "2026-12-09", true)).toBeNull();
     expect(carryLabel(null, "2026-12-09", false)).toBeNull();
     expect(daysBetween("2026-12-08", "2026-12-09")).toBe(1);
+  });
+});
+
+describe("day picking", () => {
+  it("steps across month and year ends", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+  });
+
+  it("names today, tomorrow, this week and later days", () => {
+    expect(dayLabel("2026-12-10", "2026-12-10")).toBe("Hôm nay");
+    expect(dayLabel("2026-12-11", "2026-12-10")).toBe("Ngày mai");
+    expect(dayLabel("2026-12-12", "2026-12-10")).toBe("Thứ Bảy, 12/12");
+    expect(dayLabel("2026-12-25", "2026-12-10")).toBe("25/12");
+    expect(dayLabel("2027-01-20", "2026-12-10")).toBe("20/1/2027");
+  });
+
+  it("offers a week starting today", () => {
+    const days = dayChoices("2026-12-10");
+    expect(days).toHaveLength(7);
+    expect(days[0]).toBe("2026-12-10");
+    expect(days[6]).toBe("2026-12-16");
   });
 });

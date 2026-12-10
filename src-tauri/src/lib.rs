@@ -11,6 +11,11 @@ static PREV_WNDPROC: OnceLock<isize> = OnceLock::new();
 #[cfg(target_os = "macos")]
 static WIDGET_SHOWN: AtomicBool = AtomicBool::new(false);
 
+/// True when the hidden widget keeps a faint line on the screen edge where
+/// the tab sits. The window then stays up, click-through and without glass.
+#[cfg(target_os = "macos")]
+static EDGE_HINT: AtomicBool = AtomicBool::new(false);
+
 /// Edge-tab rectangle in the same top-left pixels as the cursor, grown out to
 /// the screen corner the tab is parked on.
 #[cfg(target_os = "macos")]
@@ -261,6 +266,18 @@ fn set_widget_visible(window: tauri::WebviewWindow, visible: bool) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (window, visible);
+}
+
+/// Turns the faint edge line of the hidden widget on or off.
+#[tauri::command]
+fn set_edge_hint(window: tauri::WebviewWindow, on: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        EDGE_HINT.store(on, Ordering::SeqCst);
+        schedule_macos_finish(&window);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, on);
 }
 
 #[tauri::command]
@@ -611,7 +628,8 @@ fn follow_active_space(window: tauri::WebviewWindow) {
                 if let Some(ns) = ns_window(&queued) {
                     make_panel(ns);
                 }
-                if !WIDGET_SHOWN.load(Ordering::SeqCst) {
+                let shown = WIDGET_SHOWN.load(Ordering::SeqCst);
+                if !shown && !EDGE_HINT.load(Ordering::SeqCst) {
                     return;
                 }
                 let present = ns_window(&queued)
@@ -622,7 +640,7 @@ fn follow_active_space(window: tauri::WebviewWindow) {
                 configure_macos_window(&queued);
                 if let Some(ns) = ns_window(&queued) {
                     ns.setAlphaValue(1.0);
-                    ns.setIgnoresMouseEvents(false);
+                    ns.setIgnoresMouseEvents(!shown);
                     ns.orderFrontRegardless();
                 }
             });
@@ -829,9 +847,15 @@ fn finish_window(window: &tauri::WebviewWindow) {
     clear_native_window(window);
     if !shown {
         if let Some(ns) = ns_window(window) {
-            ns.setAlphaValue(0.0);
             ns.setIgnoresMouseEvents(true);
-            ns.orderOut(None);
+            if EDGE_HINT.load(Ordering::SeqCst) {
+                // Glass is already cleared, so only the CSS edge line paints.
+                ns.setAlphaValue(1.0);
+                ns.orderFrontRegardless();
+            } else {
+                ns.setAlphaValue(0.0);
+                ns.orderOut(None);
+            }
         }
         return;
     }
@@ -1156,7 +1180,8 @@ pub fn run() {
             place_window,
             hide_caption,
             set_hot_zone,
-            set_widget_visible
+            set_widget_visible,
+            set_edge_hint
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

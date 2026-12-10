@@ -183,7 +183,7 @@ export function SettingsView() {
               key={anchor.id}
               type="button"
               aria-pressed={settings.anchor === anchor.id}
-              onClick={() => void commitSettings({ anchor: anchor.id })}
+              onClick={() => void commitSettings({ anchor: anchor.id, edgeOffset: null })}
             >
               {anchor.label}
             </button>
@@ -194,6 +194,13 @@ export function SettingsView() {
           on={settings.autoHide}
           onChange={(autoHide) => void commitSettings({ autoHide })}
         />
+        {settings.autoHide && (
+          <Toggle
+            label="Vạch mờ báo chỗ tab khi ẩn"
+            on={settings.edgeHint}
+            onChange={(edgeHint) => void commitSettings({ edgeHint })}
+          />
+        )}
         <button type="button" className="text-btn guide-replay" onClick={() => void startGuide()}>
           Xem lại hướng dẫn
         </button>

@@ -34,6 +34,21 @@ describe("sanitizeSettings tour", () => {
   });
 });
 
+describe("sanitizeSettings edge position", () => {
+  it("follows the corner until the tab is dragged somewhere", () => {
+    expect(sanitizeSettings(null).edgeOffset).toBeNull();
+    expect(sanitizeSettings({ version: 7, edgeOffset: 0.4 }).edgeOffset).toBe(0.4);
+    expect(sanitizeSettings({ version: 7, edgeOffset: 3 }).edgeOffset).toBe(1);
+    expect(sanitizeSettings({ version: 7, edgeOffset: "x" }).edgeOffset).toBeNull();
+  });
+
+  it("shows the edge line until it is turned off", () => {
+    expect(sanitizeSettings(null).edgeHint).toBe(true);
+    expect(sanitizeSettings({ version: 7 }).edgeHint).toBe(true);
+    expect(sanitizeSettings({ version: 7, edgeHint: false }).edgeHint).toBe(false);
+  });
+});
+
 describe("macOS shortcut", () => {
   it("leaves the Windows default on Ctrl+Alt+Space", () => {
     expect(resolveShortcut(WINDOWS_SHORTCUT, 5, false)).toBe(WINDOWS_SHORTCUT);

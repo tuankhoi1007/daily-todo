@@ -40,6 +40,8 @@ export interface Task {
 export interface Settings {
   version: number;
   anchor: Anchor;
+  /** Where the tab sits along its side: 0 top end, 1 bottom end. Null follows the anchor corner. */
+  edgeOffset: number | null;
   monitorName: string | null;
   effect: CompletionEffect;
   /** How a finished task looks once Glow & Slide has dropped it into the done group. */
@@ -47,6 +49,8 @@ export interface Settings {
   sound: boolean;
   collapseOnBlur: boolean;
   autoHide: boolean;
+  /** Faint line on the screen edge where the hidden tab sits. */
+  edgeHint: boolean;
   material: WindowMaterial;
   theme: ThemeMode;
   /** glass keeps the clear pane. island is a dark pill with a music-style color bloom. */

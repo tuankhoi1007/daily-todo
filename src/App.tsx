@@ -20,6 +20,7 @@ export default function App() {
   const tasks = useTaskStore((state) => state.tasks);
   const allDone = tasks.length > 0 && tasks.every((task) => task.done);
   const anchor = useSettingsStore((state) => state.settings.anchor);
+  const edgeHint = useSettingsStore((state) => state.settings.edgeHint);
   const lastShape = useRef<"edge" | "compact" | "expanded" | "guide">("edge");
 
   useEffect(() => {
@@ -62,6 +63,7 @@ export default function App() {
   const flags = shape === "expanded" || shape === "guide" ? "" : `${allDone ? " all-done" : ""}${flash ? " flash" : ""}`;
   return (
     <div className="stage" data-side={anchor.endsWith("right") ? "right" : "left"} data-anchor={anchor}>
+      {phase === "hidden" && edgeHint && <div className="edge-hint" aria-hidden="true" />}
       {phase !== "hidden" && shape === "guide" && (
         <div className={`glass glass-guide${motion}`}>
           <Guide />
