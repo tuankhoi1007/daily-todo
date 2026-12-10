@@ -643,17 +643,6 @@ button { cursor: pointer; }
 .undo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undo button { color: var(--accent-to); font-weight: 650; }
 
-.all-done-banner {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: 62px;
-  text-align: center;
-  font-weight: 650;
-  pointer-events: none;
-  animation: pop 600ms ease;
-}
-
 .boot-error { padding: 16px; font-size: 13px; }
 
 /* ---------- Progress ring and logo ---------- */
@@ -925,6 +914,5 @@ button { cursor: pointer; }
   .guide-cursor,
   .guide-next,
   .edge-meter span,
-  .switch::after,
-  .all-done-banner { animation: none !important; transition: none !important; }
+  .switch::after { animation: none !important; transition: none !important; }
 }

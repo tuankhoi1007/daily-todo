@@ -11,7 +11,6 @@ import { closeCompact, expand } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
 import { IconExpand } from "./icons";
-import { ProgressRing } from "./ProgressRing";
 
 /** Quick card: ticking a task sends it to the bottom, same as the full list. */
 export function CompactCard() {
@@ -34,7 +33,6 @@ export function CompactCard() {
   return (
     <div className="compact">
       <div className="compact-head">
-        <ProgressRing done={done} total={tasks.length} size={26} stroke={2.5} />
         <div className="compact-title">
           <strong>Hôm nay</strong>
           <span>
