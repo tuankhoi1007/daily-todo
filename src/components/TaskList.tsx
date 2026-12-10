@@ -12,6 +12,7 @@ import { useUiStore } from "../store/useUiStore";
 import { commitSettings } from "../windows/actions";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { TaskItem } from "./TaskItem";
+import { UpcomingList } from "./UpcomingList";
 
 function ordered<T extends { done: boolean; sortOrder: number }>(tasks: T[], done: boolean): T[] {
   return tasks.filter((task) => task.done === done).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -39,7 +40,12 @@ export function TaskList() {
   };
 
   if (tasks.length === 0) {
-    return <p className="empty">Chưa có việc nào. Thêm một việc ở trên.</p>;
+    return (
+      <div className="list">
+        <p className="empty">Chưa có việc nào hôm nay. Thêm một việc ở trên.</p>
+        <UpcomingList />
+      </div>
+    );
   }
 
   return (
@@ -67,6 +73,7 @@ export function TaskList() {
             ))}
           </SortableContext>
         )}
+        <UpcomingList />
         {selectedId && <span className="sr-only">Đang chọn một việc</span>}
       </div>
     </DndContext>

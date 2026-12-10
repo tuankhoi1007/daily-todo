@@ -33,12 +33,14 @@ export const DEFAULT_SHORTCUT = defaultShortcut();
 export const DEFAULT_SETTINGS: Settings = {
   version: SETTINGS_VERSION,
   anchor: "top-left",
+  edgeOffset: null,
   monitorName: null,
   effect: "glowslide",
   sinkTint: "plain",
   sound: false,
   collapseOnBlur: true,
   autoHide: true,
+  edgeHint: true,
   material: "clear",
   theme: "system",
   surface: "glass",
@@ -63,12 +65,14 @@ export function sanitizeSettings(raw: unknown): Settings {
   return {
     version: SETTINGS_VERSION,
     anchor: beforeAutoHide ? DEFAULT_SETTINGS.anchor : oneOf(value.anchor, ANCHORS, DEFAULT_SETTINGS.anchor),
+    edgeOffset: beforeAutoHide ? null : offset(value.edgeOffset),
     monitorName: typeof value.monitorName === "string" && value.monitorName ? value.monitorName : null,
     effect: version < 4 ? "glowslide" : oneOf(rawEffect, COMPLETION_EFFECTS, DEFAULT_SETTINGS.effect),
     sinkTint: value.sinkTint === "color" ? "color" : "plain",
     sound: value.sound === true,
     collapseOnBlur: version < 7 ? true : value.collapseOnBlur === true,
     autoHide: beforeAutoHide ? true : value.autoHide !== false,
+    edgeHint: value.edgeHint !== false,
     material: legacy ? DEFAULT_SETTINGS.material : oneOf(value.material, MATERIALS, DEFAULT_SETTINGS.material),
     theme: oneOf(value.theme, THEMES, DEFAULT_SETTINGS.theme),
     surface: oneOf(value.surface, SURFACES, DEFAULT_SETTINGS.surface),
@@ -96,6 +100,11 @@ export function formatShortcut(shortcut: string): string {
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+function offset(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.min(1, Math.max(0, value));
 }
 
 function color(value: unknown, fallback: string): string {

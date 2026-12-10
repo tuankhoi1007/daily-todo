@@ -9,7 +9,7 @@ import {
 } from "@tauri-apps/api/window";
 
 export { primaryMonitor };
-import { hotZone, layoutFrame, nearestAnchor, PAD, type Rect, type WindowMode } from "../lib/layout";
+import { hotZone, layoutFrame, PAD, restingPlace, type Rect, type WindowMode } from "../lib/layout";
 import { isMacPlatform } from "../lib/settings";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
@@ -27,16 +27,39 @@ export function snapSuppressed(): boolean {
   return Date.now() < suppressUntil;
 }
 
+let dragUntil = 0;
+
+/**
+ * Marks a window drag as running. Native drags swallow the pointer-up, so the
+ * mark simply runs out unless move events keep extending it.
+ */
+export function markDragging(ms = 1500): void {
+  dragUntil = Math.max(dragUntil, Date.now() + ms);
+}
+
+export function endDragging(): void {
+  dragUntil = 0;
+}
+
+export function isDragging(): boolean {
+  return Date.now() < dragUntil;
+}
+
+function edgeOffsetNow(): number | null {
+  return useSettingsStore.getState().settings.edgeOffset;
+}
+
 export async function applyLayout(
   mode: WindowMode,
   anchor: Anchor,
   monitor?: Monitor | null,
   rows = 1,
-  options?: { shown?: boolean },
+  options?: { shown?: boolean; offset?: number | null },
 ): Promise<string | null> {
   const target = monitor ?? (await currentMonitor()) ?? (await primaryMonitor());
   if (!target) return null;
-  const frame = layoutFrame(mode, anchor, workArea(target), rows);
+  const offset = options && "offset" in options ? (options.offset ?? null) : edgeOffsetNow();
+  const frame = layoutFrame(mode, anchor, workArea(target), rows, offset);
   const settings = useSettingsStore.getState().settings;
   const shown = options?.shown ?? useUiStore.getState().phase !== "hidden";
   suppressSnap();
@@ -62,21 +85,22 @@ export async function applyLayout(
     await win.setSize(new LogicalSize(frame.width, frame.height));
     await win.setPosition(new LogicalPosition(frame.x, frame.y));
   }
-  await updateHotZone(anchor, target);
+  await updateHotZone(anchor, target, offset);
   return target.name;
 }
 
-async function updateHotZone(anchor: Anchor, monitor: Monitor): Promise<void> {
+async function updateHotZone(anchor: Anchor, monitor: Monitor, offset: number | null): Promise<void> {
   let zone: number[] | null = null;
   if (useSettingsStore.getState().settings.autoHide) {
-    const edge = layoutFrame("edge", anchor, workArea(monitor));
+    const work = workArea(monitor);
+    const edge = layoutFrame("edge", anchor, work, 1, offset);
     const screen = {
       x: monitor.position.x,
       y: monitor.position.y,
       width: monitor.size.width,
       height: monitor.size.height,
     };
-    const rect = hotZone(anchor, edge, screen, monitor.scaleFactor);
+    const rect = hotZone(anchor, edge, screen, monitor.scaleFactor, work);
     zone = [rect.x, rect.y, rect.width, rect.height];
   }
   await invoke("set_hot_zone", { zone }).catch(() => undefined);
@@ -113,7 +137,8 @@ export async function monitorByName(name: string | null): Promise<Monitor | null
   return monitors.find((monitor) => monitor.name === name) ?? null;
 }
 
-export async function detectAnchor(): Promise<{ anchor: Anchor; monitor: Monitor } | null> {
+/** The screen side and height the window would rest at from where it is now. */
+export async function detectPlace(): Promise<{ anchor: Anchor; offset: number; monitor: Monitor } | null> {
   const monitors = await availableMonitors();
   if (monitors.length === 0) return null;
   const win = getCurrentWindow();
@@ -123,16 +148,24 @@ export async function detectAnchor(): Promise<{ anchor: Anchor; monitor: Monitor
   const centerY = position.y + size.height / 2;
   const monitor = monitorAt(monitors, centerX, centerY) ?? (await primaryMonitor());
   if (!monitor) return null;
-  const work = workArea(monitor);
   const scale = monitor.scaleFactor;
-  return {
-    anchor: nearestAnchor(centerX / scale, centerY / scale, work),
-    monitor,
+  const rect = {
+    x: position.x / scale,
+    y: position.y / scale,
+    width: size.width / scale,
+    height: size.height / scale,
   };
+  return { ...restingPlace(rect, workArea(monitor)), monitor };
 }
 
-export async function isNearFrame(mode: WindowMode, anchor: Anchor, monitor: Monitor, rows = 1): Promise<boolean> {
-  const frame = layoutFrame(mode, anchor, workArea(monitor), rows);
+export async function isNearFrame(
+  mode: WindowMode,
+  anchor: Anchor,
+  monitor: Monitor,
+  rows = 1,
+  offset: number | null = edgeOffsetNow(),
+): Promise<boolean> {
+  const frame = layoutFrame(mode, anchor, workArea(monitor), rows, offset);
   const position = await getCurrentWindow().outerPosition();
   const scale = monitor.scaleFactor;
   const tolerance = 8 * scale;
@@ -148,6 +181,11 @@ export async function stripFrame(): Promise<void> {
 
 export async function applyMaterial(material: WindowMaterial): Promise<void> {
   document.documentElement.dataset.material = material;
+}
+
+/** Keeps the hidden macOS window up for the faint edge line. Windows ignores this. */
+export async function setEdgeHint(on: boolean): Promise<void> {
+  await invoke("set_edge_hint", { on }).catch(() => undefined);
 }
 
 /** Drops or restores the native macOS sheet. Windows ignores this. */

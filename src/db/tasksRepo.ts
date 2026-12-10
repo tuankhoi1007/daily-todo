@@ -42,6 +42,17 @@ export async function listByDate(date: string): Promise<Task[]> {
   return rows.map(toTask);
 }
 
+/** Tasks planned for a later day, soonest first. */
+export async function listAfter(date: string): Promise<Task[]> {
+  const db = await getDb();
+  const rows = await db.select<TaskRow[]>(
+    `SELECT id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at
+     FROM tasks WHERE date > $1 ORDER BY date ASC, sort_order ASC`,
+    [date],
+  );
+  return rows.map(toTask);
+}
+
 export async function insert(task: Task): Promise<void> {
   const db = await getDb();
   await db.execute(

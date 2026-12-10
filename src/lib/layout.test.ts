@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactHeight, hotZone, layoutFrame, nearestAnchor, PAD } from "./layout";
+import { compactHeight, hotZone, layoutFrame, PAD, restingPlace } from "./layout";
 
 const work = { x: 0, y: 0, width: 1920, height: 1080 };
 const modes = ["edge", "compact", "expanded"] as const;
@@ -71,11 +71,61 @@ describe("hotZone", () => {
   });
 });
 
-describe("nearestAnchor", () => {
-  it("picks the quadrant that contains the window center", () => {
-    expect(nearestAnchor(10, 10, work)).toBe("top-left");
-    expect(nearestAnchor(1900, 10, work)).toBe("top-right");
-    expect(nearestAnchor(10, 1000, work)).toBe("bottom-left");
-    expect(nearestAnchor(1900, 1000, work)).toBe("bottom-right");
+describe("free edge position", () => {
+  it("parks the tab anywhere along the side, ends included", () => {
+    const top = layoutFrame("edge", "top-left", work, 1, 0);
+    const middle = layoutFrame("edge", "top-left", work, 1, 0.5);
+    const bottom = layoutFrame("edge", "bottom-left", work, 1, 1);
+    expect(top.y).toBe(layoutFrame("edge", "top-left", work).y);
+    expect(bottom.y).toBe(layoutFrame("edge", "bottom-left", work).y);
+    expect(middle.y).toBeGreaterThan(top.y);
+    expect(middle.y).toBeLessThan(bottom.y);
+  });
+
+  it("keeps a mid-screen tab inside the card and panel that grow from it", () => {
+    for (const anchor of ["top-right", "bottom-right"] as const) {
+      const offset = anchor.startsWith("top") ? 0.3 : 0.7;
+      const edge = layoutFrame("edge", anchor, work, 1, offset);
+      for (const mode of ["compact", "expanded"] as const) {
+        const frame = layoutFrame(mode, anchor, work, 4, offset);
+        expect(frame.y).toBeLessThanOrEqual(edge.y);
+        expect(frame.y + frame.height).toBeGreaterThanOrEqual(edge.y + edge.height);
+        expect(frame.y).toBeGreaterThanOrEqual(work.y);
+        expect(frame.y + frame.height).toBeLessThanOrEqual(work.y + work.height);
+      }
+    }
+  });
+
+  it("only stretches the hot strip into a corner the tab is near", () => {
+    const middle = layoutFrame("edge", "top-left", work, 1, 0.5);
+    const zone = hotZone("top-left", middle, work, 1, work);
+    expect(zone.y).toBe(middle.y);
+    expect(zone.height).toBe(middle.height);
+  });
+});
+
+describe("restingPlace", () => {
+  it("snaps to the nearer side and keeps the drop height", () => {
+    const dropped = { x: 700, y: 300, width: 56, height: 128 };
+    const left = restingPlace(dropped, work);
+    expect(left.anchor).toBe("top-left");
+    expect(layoutFrame("edge", left.anchor, work, 1, left.offset).y).toBe(300);
+    const right = restingPlace({ ...dropped, x: 1300 }, work);
+    expect(right.anchor).toBe("top-right");
+  });
+
+  it("brings a tab dropped off the work area back onto the screen side", () => {
+    const below = restingPlace({ x: 900, y: 5000, width: 56, height: 128 }, work);
+    expect(below).toEqual({ anchor: "bottom-left", offset: 1 });
+    const above = restingPlace({ x: 1800, y: -400, width: 56, height: 128 }, work);
+    expect(above).toEqual({ anchor: "top-right", offset: 0 });
+  });
+
+  it("keeps the bottom line of a panel dropped in the lower half", () => {
+    const panel = { x: 200, y: 400, width: 396, height: 616 };
+    const place = restingPlace(panel, work);
+    expect(place.anchor).toBe("bottom-left");
+    const again = layoutFrame("expanded", place.anchor, work, 1, place.offset);
+    expect(again.y + again.height).toBe(panel.y + panel.height);
   });
 });

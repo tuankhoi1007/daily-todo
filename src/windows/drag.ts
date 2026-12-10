@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { markDragging } from "./windowController";
 
 export function beginWindowDrag(event: ReactPointerEvent, onClick?: () => void): void {
   if (event.button !== 0) return;
@@ -12,6 +13,7 @@ export function beginWindowDrag(event: ReactPointerEvent, onClick?: () => void):
     if (dragged) return;
     if (Math.abs(ev.screenX - startX) > 4 || Math.abs(ev.screenY - startY) > 4) {
       dragged = true;
+      markDragging();
       void getCurrentWindow().startDragging();
     }
   };

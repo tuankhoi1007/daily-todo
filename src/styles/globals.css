@@ -147,6 +147,23 @@ button { cursor: pointer; }
 .glass.all-done { background: linear-gradient(160deg, var(--accent-from), var(--accent-to)); color: white; }
 .glass.flash { animation: flash 600ms ease; }
 
+/* Faint line on the screen edge marking where the hidden tab sits. */
+.edge-hint {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--accent-from), var(--accent-to));
+  opacity: 0.45;
+  pointer-events: none;
+  animation: hint-in 400ms ease 200ms both;
+}
+.stage[data-side="left"] .edge-hint { left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.stage[data-side="right"] .edge-hint { right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+@keyframes hint-in { from { opacity: 0; } to { opacity: 0.45; } }
+
 /* ---------- Edge tab ---------- */
 
 .edge {
@@ -251,18 +268,15 @@ button { cursor: pointer; }
 .compact-row .task-title { min-width: 0; font-size: 13px; }
 .compact-row.bounce { animation: pop 320ms ease; }
 .compact-row.glowing { animation: rowglow 600ms ease; }
-.compact-empty {
-  width: 100%;
-  height: 40px;
-  border: 0;
+/* Quick add inside the hover card: 36px tall plus 8px below (COMPACT_ADD_ROW). */
+.quick-add.compact-add {
+  flex: none;
+  height: 36px;
+  margin: 0 8px 8px;
+  padding: 0 6px 0 10px;
   border-radius: 12px;
-  padding: 0 10px;
-  text-align: left;
   font-size: 13px;
-  color: var(--text-muted);
-  background: transparent;
 }
-.compact-empty:hover { background: var(--chip); color: var(--text); }
 
 /* ---------- Panel layout ---------- */
 
@@ -375,6 +389,26 @@ button { cursor: pointer; }
   outline: none;
 }
 .quick-add input::placeholder { color: var(--text-muted); }
+.day-pick {
+  flex: none;
+  max-width: 132px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--chip-rim);
+  outline: none;
+  cursor: pointer;
+}
+.day-pick:hover,
+.day-pick:focus-visible { color: var(--text); background: var(--chip-hover); }
+.day-pick[data-later="true"] { color: var(--accent-to); }
+select.day-pick { appearance: none; -webkit-appearance: none; text-align: center; }
+input.day-pick { max-width: 150px; }
 .quick-add span { color: var(--accent-to); font-size: 18px; line-height: 1; }
 
 .list,
@@ -549,6 +583,23 @@ button { cursor: pointer; }
 
 .group-toggle { color: var(--text-muted); font-size: 12px; text-align: left; padding: 6px 4px; }
 .empty { padding: 18px 8px; text-align: center; }
+
+.upcoming-row { display: flex; align-items: center; gap: 8px; }
+.upcoming-row .task-title { flex: 1; min-width: 0; }
+.upcoming-row .text-btn { flex: none; opacity: 0; transition: opacity 140ms ease; }
+.upcoming-row:hover .text-btn,
+.upcoming-row:focus-within .text-btn,
+.upcoming-row:hover .icon-btn.danger,
+.upcoming-row:focus-within .icon-btn.danger { opacity: 1; }
+.day-chip {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-to);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-to) 14%, transparent);
+}
 
 .day-row { justify-content: space-between; padding: 10px 12px; text-align: left; }
 .day-row strong { font-variant-numeric: tabular-nums; }
@@ -891,6 +942,7 @@ button { cursor: pointer; }
 .guide-next:hover { filter: brightness(1.06); }
 
 @media (prefers-reduced-motion: reduce) {
+  .edge-hint { animation: none; }
   .glass.entering,
   .glass.leaving,
   .stage .glass-edge.entering,

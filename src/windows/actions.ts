@@ -12,10 +12,14 @@ import {
   applyLayout,
   applyMaterial,
   cursorOutside,
-  detectAnchor,
+  detectPlace,
+  endDragging,
+  isDragging,
   isNearFrame,
+  markDragging,
   monitorByName,
   primaryMonitor,
+  setEdgeHint,
   setPassThrough,
   setWidgetVisible,
   snapSuppressed,
@@ -98,7 +102,9 @@ async function hideNow(fade: boolean): Promise<void> {
   if (fade) await fadeOut();
   useUiStore.getState().setCompactIds([]);
   useUiStore.getState().setPhase("hidden");
-  if (phase !== "edge") await applyLayout("edge", anchorNow());
+  // Always park on the screen side: a drag cut short can leave the window
+  // mid-screen, and the reveal strip follows wherever the window is.
+  await applyLayout("edge", anchorNow(), null, 1, { shown: false });
   await setPassThrough(true);
   await setWidgetVisible(false);
 }
@@ -110,6 +116,7 @@ function restNow(fade: boolean): Promise<void> {
 
 async function revealNow(): Promise<void> {
   if (phaseNow() !== "hidden") return;
+  await applyLayout("edge", anchorNow(), null, 1, { shown: true });
   await setWidgetVisible(true);
   // On macOS, setWidgetVisible orders the window front over all Spaces without stealing focus.
   if (!isMacPlatform()) await ensureVisible(false);
@@ -177,6 +184,12 @@ function restFrom(expected: Phase): Promise<void> {
 }
 
 let leaveTimer = 0;
+/** True while the hover card's add box is in use, so it does not slide away mid-typing. */
+let compactHeld = false;
+
+export function holdCompact(held: boolean): void {
+  compactHeld = held;
+}
 
 /**
  * The webview does not reliably see the pointer leave a window it does not
@@ -188,6 +201,10 @@ function startLeaveWatch(phase: Phase, polls: number): void {
   let entered = false;
   let outsideCount = 0;
   leaveTimer = window.setInterval(() => {
+    if (isDragging() || (phase === "compact" && compactHeld)) {
+      outsideCount = 0;
+      return;
+    }
     void cursorOutside()
       .then((outside) => {
         if (!outside) {
@@ -273,6 +290,7 @@ async function placeAt(mode: WindowMode, shown = true): Promise<void> {
 
 export async function placeInitial(): Promise<void> {
   const hidden = autoHide();
+  await setEdgeHint(useSettingsStore.getState().settings.edgeHint);
   await placeAt("edge", !hidden);
   if (hidden) {
     useUiStore.getState().setPhase("hidden");
@@ -307,16 +325,52 @@ export function finishGuide(): Promise<void> {
   return run(() => finishGuideNow());
 }
 
-export async function snapToNearest(): Promise<void> {
-  if (snapSuppressed() || phaseNow() === "hidden") return;
-  const detected = await detectAnchor();
-  if (!detected) return;
-  const mode = modeNow();
-  const current = useSettingsStore.getState().settings;
-  const samePlace = current.anchor === detected.anchor && current.monitorName === detected.monitor.name;
-  if (samePlace && (await isNearFrame(mode, detected.anchor, detected.monitor, rowsNow()))) return;
-  const name = await applyLayout(mode, detected.anchor, detected.monitor, rowsNow());
-  await useSettingsStore.getState().update({ anchor: detected.anchor, monitorName: name });
+/**
+ * After a drag, or a drag cut short, slide the widget onto the nearer screen
+ * side at the height it was dropped. Runs in every phase, hidden included,
+ * so a stray window can always be found again from the screen edge.
+ */
+export function snapToNearest(): Promise<void> {
+  return run(async () => {
+    if (snapSuppressed()) return;
+    endDragging();
+    const detected = await detectPlace();
+    if (!detected) return;
+    const mode = modeNow();
+    const current = useSettingsStore.getState().settings;
+    const samePlace =
+      current.anchor === detected.anchor &&
+      current.monitorName === detected.monitor.name &&
+      current.edgeOffset !== null &&
+      Math.abs(current.edgeOffset - detected.offset) < 0.002;
+    if (samePlace && (await isNearFrame(mode, detected.anchor, detected.monitor, rowsNow()))) return;
+    await useSettingsStore.getState().update({ anchor: detected.anchor, edgeOffset: detected.offset });
+    const name = await applyLayout(mode, detected.anchor, detected.monitor, rowsNow(), {
+      shown: phaseNow() !== "hidden",
+    });
+    if (name !== useSettingsStore.getState().settings.monitorName) {
+      await useSettingsStore.getState().update({ monitorName: name });
+    }
+  });
+}
+
+/** Adds from the hover card without opening the panel. Today's tasks join the card. */
+export function addFromCompact(title: string, date: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    void run(async () => {
+      const task = await useTaskStore.getState().add(title, date);
+      resolve(Boolean(task));
+      if (!task || task.date !== useTaskStore.getState().today || phaseNow() !== "compact") return;
+      const tasks = useTaskStore.getState().tasks;
+      const ids = useUiStore.getState().compactIds.filter((id) => id !== task.id);
+      const doneIds = new Set(tasks.filter((item) => item.done).map((item) => item.id));
+      const firstDone = ids.findIndex((id) => doneIds.has(id));
+      const at = firstDone < 0 ? ids.length : firstDone;
+      const next = [...ids.slice(0, at), task.id, ...ids.slice(at)];
+      useUiStore.getState().setCompactIds(next);
+      await applyLayout("compact", anchorNow(), null, next.length, { shown: true });
+    });
+  });
 }
 
 export async function bindWindowEvents(): Promise<() => void> {
@@ -324,6 +378,8 @@ export async function bindWindowEvents(): Promise<() => void> {
   let timer = 0;
   const unmoved = await win.onMoved(() => {
     if (snapSuppressed()) return;
+    // Keep the auto-hide away while the window is still being moved.
+    markDragging(600);
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       void snapToNearest();
@@ -383,6 +439,7 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
   if (partial.material) await applyMaterial(next.material);
   if (
     partial.anchor ||
+    "edgeOffset" in partial ||
     partial.material ||
     partial.theme ||
     partial.surface ||
@@ -390,6 +447,9 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
   ) {
     const name = await applyLayout(modeNow(), next.anchor, null, rowsNow());
     if (name !== next.monitorName) await useSettingsStore.getState().update({ monitorName: name });
+  }
+  if (typeof partial.edgeHint === "boolean") {
+    await setEdgeHint(next.edgeHint);
   }
   if (partial.autoHide === false && phaseNow() === "hidden") await run(() => toEdgeNow(false));
   if (partial.shortcut) {

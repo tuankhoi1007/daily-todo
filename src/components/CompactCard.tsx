@@ -7,10 +7,11 @@ import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Task } from "../types";
-import { closeCompact, expand } from "../windows/actions";
+import { addFromCompact, closeCompact, expand, holdCompact } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
 import { IconExpand } from "./icons";
+import { QuickAdd } from "./QuickAdd";
 
 /** Quick card: ticking a task sends it to the bottom, same as the full list. */
 export function CompactCard() {
@@ -27,7 +28,10 @@ export function CompactCard() {
       if (event.key === "Escape") void closeCompact();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      holdCompact(false);
+    };
   }, []);
 
   return (
@@ -49,14 +53,11 @@ export function CompactCard() {
           <IconExpand />
         </button>
       </div>
+      <QuickAdd variant="compact" onAdd={addFromCompact} onActiveChange={holdCompact} />
       <div className="compact-list">
-        {rows.length === 0 ? (
-          <button type="button" className="compact-empty" onClick={() => void expand({ focusAdd: true })}>
-            {tasks.length === 0 ? "+ Thêm việc đầu tiên" : "+ Thêm việc mới"}
-          </button>
-        ) : (
-          rows.map((task) => <CompactRow key={task.id} task={task} openCount={left} />)
-        )}
+        {rows.map((task) => (
+          <CompactRow key={task.id} task={task} openCount={left} />
+        ))}
       </div>
     </div>
   );
