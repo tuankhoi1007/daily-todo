@@ -465,6 +465,16 @@ input.day-pick { max-width: 150px; }
   transform-origin: left center;
 }
 .task-title[data-done="true"][data-animate="true"]::after { animation: strike 280ms ease; }
+/* An opened task shows its whole title over as many lines as it needs. */
+.card.open .task-title,
+.upcoming-row.full .task-title {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+/* The drawn strike is one line, so a wrapped title uses a real line-through. */
+.card.open .task-title[data-done="true"] { text-decoration: line-through 1.5px; }
+.card.open .task-title[data-done="true"]::after { display: none; }
 
 .badge {
   font-size: 11px;
@@ -585,6 +595,7 @@ input.day-pick { max-width: 150px; }
 .empty { padding: 18px 8px; text-align: center; }
 
 .upcoming-row { display: flex; align-items: center; gap: 8px; }
+.upcoming-row { cursor: pointer; }
 .upcoming-row .task-title { flex: 1; min-width: 0; }
 .upcoming-row .text-btn { flex: none; opacity: 0; transition: opacity 140ms ease; }
 .upcoming-row:hover .text-btn,

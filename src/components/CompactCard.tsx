@@ -102,7 +102,8 @@ function CompactRow({ task, openCount }: { task: Task; openCount: number }) {
       <button
         type="button"
         className="compact-open"
-        title="Mở chi tiết"
+        title={task.title}
+        aria-label={`Mở chi tiết: ${task.title}`}
         onClick={() => void expand({ openTaskId: task.id })}
       >
         <span className="task-title" data-done={task.done} data-animate={celebrate && task.done}>
