@@ -9,6 +9,7 @@ export function UpcomingList() {
   const moveToToday = useTaskStore((state) => state.moveToToday);
   const remove = useTaskStore((state) => state.remove);
   const [open, setOpen] = useState(true);
+  const [fullId, setFullId] = useState<string | null>(null);
   if (upcoming.length === 0) return null;
 
   return (
@@ -18,16 +19,23 @@ export function UpcomingList() {
       </button>
       {open &&
         upcoming.map((task) => (
-          <div key={task.id} className="card upcoming-row">
+          <div
+            key={task.id}
+            className={fullId === task.id ? "card upcoming-row full" : "card upcoming-row"}
+            onClick={() => setFullId(fullId === task.id ? null : task.id)}
+          >
             <span className="day-chip">{dayLabel(task.date, today)}</span>
-            <span className="task-title" title={task.title}>
+            <span className="task-title" title={fullId === task.id ? undefined : task.title}>
               {task.title}
             </span>
             <button
               type="button"
               className="text-btn"
               title="Chuyển việc này sang hôm nay"
-              onClick={() => void moveToToday(task.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                void moveToToday(task.id);
+              }}
             >
               Làm hôm nay
             </button>
@@ -36,7 +44,10 @@ export function UpcomingList() {
               className="icon-btn danger"
               aria-label={`Xóa ${task.title}`}
               title="Xóa"
-              onClick={() => remove(task.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                remove(task.id);
+              }}
             >
               ×
             </button>

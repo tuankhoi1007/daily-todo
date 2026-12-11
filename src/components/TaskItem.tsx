@@ -194,7 +194,12 @@ function TaskCard({
               onCancel={() => setEditingId(null)}
             />
           ) : (
-            <span className="task-title" data-done={task.done} data-animate={celebrate && task.done}>
+            <span
+              className="task-title"
+              title={open ? undefined : task.title}
+              data-done={task.done}
+              data-animate={celebrate && task.done}
+            >
               {task.title}
             </span>
           )}
