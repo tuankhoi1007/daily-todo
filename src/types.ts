@@ -1,5 +1,20 @@
+/** Legacy corner names, read only when migrating settings from version 7 and earlier. */
 export const ANCHORS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 export type Anchor = (typeof ANCHORS)[number];
+
+export const DOCKS = ["left", "right", "top", "bottom"] as const;
+export type Dock = (typeof DOCKS)[number];
+
+/** Which end of the widget stays put when a side dock grows. Start is the top. */
+export const HINGES = ["start", "end"] as const;
+export type Hinge = (typeof HINGES)[number];
+
+export const DEADLINE_STYLES = ["battery", "glass", "hourglass"] as const;
+export type DeadlineStyle = (typeof DEADLINE_STYLES)[number];
+
+export function isHorizontalDock(dock: Dock): boolean {
+  return dock === "top" || dock === "bottom";
+}
 
 export const COMPLETION_EFFECTS = ["liquid", "spark", "glowslide"] as const;
 export type CompletionEffect = (typeof COMPLETION_EFFECTS)[number];
@@ -35,13 +50,20 @@ export interface Task {
   carryCount: number;
   createdAt: string;
   updatedAt: string;
+  /** When the task should be finished. Null means the user did not set one. */
+  deadlineAt: string | null;
 }
 
 export interface Settings {
   version: number;
-  anchor: Anchor;
-  /** Where the tab sits along its side: 0 top end, 1 bottom end. Null follows the anchor corner. */
+  /** Screen edge the widget hugs. Left and right keep the vertical tab. */
+  dock: Dock;
+  /** For a side dock, start pins the top line and end pins the bottom line. */
+  hinge: Hinge;
+  /** Where along the edge: 0 is the start (top or left), 1 the end. Null uses the dock default. */
   edgeOffset: number | null;
+  /** How a task with a deadline draws the time it has left. */
+  deadlineStyle: DeadlineStyle;
   monitorName: string | null;
   effect: CompletionEffect;
   /** How a finished task looks once Glow & Slide has dropped it into the done group. */

@@ -6,7 +6,10 @@ import { playTick } from "../lib/sound";
 import { accentColors } from "../lib/theme";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
-import type { Anchor, CompletionEffect, SinkTint, Surface, ThemeMode, WindowMaterial } from "../types";
+import { DEADLINE_STYLE_LABELS } from "../lib/deadline";
+import type { CompletionEffect, Dock, Hinge, SinkTint, Surface, ThemeMode, WindowMaterial } from "../types";
+import { isHorizontalDock } from "../types";
+import { DeadlineMark } from "./DeadlineMark";
 import { resumeShortcut, suspendShortcut } from "../windows/shortcuts";
 import { commitSettings, startGuide } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
@@ -33,11 +36,11 @@ const ACCENTS: { from: string; to: string; name: string }[] = [
   { from: "#FFD60A", to: "#FF375F", name: "Vàng" },
 ];
 
-const ANCHOR_LABELS: { id: Anchor; label: string }[] = [
-  { id: "top-left", label: "Trên trái" },
-  { id: "top-right", label: "Trên phải" },
-  { id: "bottom-left", label: "Dưới trái" },
-  { id: "bottom-right", label: "Dưới phải" },
+const DOCK_PRESETS: { id: Dock; label: string; offset: number | null; hinge: Hinge }[] = [
+  { id: "top", label: "Trên", offset: 0.5, hinge: "start" },
+  { id: "left", label: "Trái", offset: null, hinge: "start" },
+  { id: "right", label: "Phải", offset: null, hinge: "start" },
+  { id: "bottom", label: "Dưới", offset: 0.5, hinge: "start" },
 ];
 
 export function SettingsView() {
@@ -176,19 +179,43 @@ export function SettingsView() {
       </section>
 
       <section>
-        <h2>Cửa sổ</h2>
-        <div className="anchor-grid" role="group" aria-label="Góc neo">
-          {ANCHOR_LABELS.map((anchor) => (
-            <button
-              key={anchor.id}
-              type="button"
-              aria-pressed={settings.anchor === anchor.id}
-              onClick={() => void commitSettings({ anchor: anchor.id, edgeOffset: null })}
-            >
-              {anchor.label}
-            </button>
-          ))}
+        <h2>Hạn chót</h2>
+        <p className="hint">Việc có hạn hiện một vật nhỏ. Mực là thời gian còn lại trong 24 giờ. Quá hạn thì vật đổi màu.</p>
+        <Segmented
+          value={settings.deadlineStyle}
+          options={DEADLINE_STYLE_LABELS}
+          onChange={(deadlineStyle) => void commitSettings({ deadlineStyle })}
+        />
+        <div className="deadline-preview" aria-hidden="true">
+          <DeadlineMark
+            style={settings.deadlineStyle}
+            size={26}
+            preview={{ level: 0.72, overdue: false, tone: "calm", label: "còn 17 giờ" }}
+          />
+          <DeadlineMark
+            style={settings.deadlineStyle}
+            size={26}
+            preview={{ level: 0.12, overdue: false, tone: "urgent", label: "còn 3 giờ" }}
+          />
+          <DeadlineMark
+            style={settings.deadlineStyle}
+            size={26}
+            preview={{ level: 0, overdue: true, tone: "overdue", label: "quá hạn 20 phút" }}
+          />
         </div>
+      </section>
+
+      <section>
+        <h2>Cửa sổ</h2>
+        <DockPicker
+          dock={settings.dock}
+          hinge={settings.hinge}
+          offset={settings.edgeOffset}
+          onPick={(dock, hinge, edgeOffset) => void commitSettings({ dock, hinge, edgeOffset })}
+        />
+        <p className="hint">
+          Kéo thanh việc dọc theo mép màn hình. Trái và phải giữ thanh dọc. Trên và dưới thành viên thuốc ngang, mở ra thì thẻ mọc vào trong.
+        </p>
         <Toggle
           label="Tự ẩn, chạm mép màn hình để hiện"
           on={settings.autoHide}
@@ -308,6 +335,64 @@ function EffectPreview({ token }: { token: number }) {
         </div>
       </motion.div>
     </div>
+  );
+}
+
+function DockPicker({
+  dock,
+  hinge,
+  offset,
+  onPick,
+}: {
+  dock: Dock;
+  hinge: Hinge;
+  offset: number | null;
+  onPick: (dock: Dock, hinge: Hinge, offset: number | null) => void;
+}) {
+  const along =
+    typeof offset === "number" ? offset : isHorizontalDock(dock) ? 0.5 : hinge === "end" ? 1 : 0;
+  const pip =
+    dock === "left"
+      ? { left: 0, top: `${10 + along * 68}%` }
+      : dock === "right"
+        ? { right: 0, top: `${10 + along * 68}%` }
+        : dock === "top"
+          ? { top: 0, left: `${10 + along * 62}%` }
+          : { bottom: 0, left: `${10 + along * 62}%` };
+  const preset = (id: Dock) => DOCK_PRESETS.find((item) => item.id === id)!;
+  return (
+    <div className="dock-picker" role="group" aria-label="Cạnh màn hình">
+      <DockHit preset={preset("top")} pressed={dock === "top"} onPick={onPick} />
+      <div className="dock-mid">
+        <DockHit preset={preset("left")} pressed={dock === "left"} onPick={onPick} />
+        <div className="dock-screen" aria-hidden="true">
+          <span className={`dock-pip ${dock}`} style={pip} />
+        </div>
+        <DockHit preset={preset("right")} pressed={dock === "right"} onPick={onPick} />
+      </div>
+      <DockHit preset={preset("bottom")} pressed={dock === "bottom"} onPick={onPick} />
+    </div>
+  );
+}
+
+function DockHit({
+  preset,
+  pressed,
+  onPick,
+}: {
+  preset: (typeof DOCK_PRESETS)[number];
+  pressed: boolean;
+  onPick: (dock: Dock, hinge: Hinge, offset: number | null) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`dock-hit ${preset.id}`}
+      aria-pressed={pressed}
+      onClick={() => onPick(preset.id, preset.hinge, preset.offset)}
+    >
+      {preset.label}
+    </button>
   );
 }
 

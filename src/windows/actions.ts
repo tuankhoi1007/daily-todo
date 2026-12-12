@@ -61,8 +61,8 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-function anchorNow() {
-  return useSettingsStore.getState().settings.anchor;
+function dockNow() {
+  return useSettingsStore.getState().settings.dock;
 }
 
 function autoHide(): boolean {
@@ -89,7 +89,7 @@ async function toEdgeNow(fade: boolean): Promise<void> {
   if (phase === "hidden") await setWidgetVisible(true);
   if (phase !== "hidden") {
     if (fade) await fadeOut();
-    await applyLayout("edge", anchorNow());
+    await applyLayout("edge", dockNow());
     useUiStore.getState().setCompactIds([]);
   }
   useUiStore.getState().setPhase("edge");
@@ -104,7 +104,7 @@ async function hideNow(fade: boolean): Promise<void> {
   useUiStore.getState().setPhase("hidden");
   // Always park on the screen side: a drag cut short can leave the window
   // mid-screen, and the reveal strip follows wherever the window is.
-  await applyLayout("edge", anchorNow(), null, 1, { shown: false });
+  await applyLayout("edge", dockNow(), null, 1, { shown: false });
   await setPassThrough(true);
   await setWidgetVisible(false);
 }
@@ -116,7 +116,7 @@ function restNow(fade: boolean): Promise<void> {
 
 async function revealNow(): Promise<void> {
   if (phaseNow() !== "hidden") return;
-  await applyLayout("edge", anchorNow(), null, 1, { shown: true });
+  await applyLayout("edge", dockNow(), null, 1, { shown: true });
   await setWidgetVisible(true);
   // On macOS, setWidgetVisible orders the window front over all Spaces without stealing focus.
   if (!isMacPlatform()) await ensureVisible(false);
@@ -129,7 +129,7 @@ async function expandNow(options?: { focusAdd?: boolean; view?: View; openTaskId
   await setPassThrough(false);
   if (options?.view) useUiStore.getState().setView(options.view);
   if (phaseNow() !== "expanded") {
-    await applyLayout("expanded", anchorNow(), null, 1, { shown: true });
+    await applyLayout("expanded", dockNow(), null, 1, { shown: true });
     useUiStore.getState().setPhase("expanded");
   }
   if (options?.openTaskId) {
@@ -165,7 +165,7 @@ export function openCompact(): Promise<void> {
       .map((task) => task.id);
     useUiStore.getState().setCompactIds(ids);
     await setPassThrough(false);
-    await applyLayout("compact", anchorNow(), null, ids.length, { shown: true });
+    await applyLayout("compact", dockNow(), null, ids.length, { shown: true });
     useUiStore.getState().setPhase("compact");
     startLeaveWatch("compact", COMPACT_LEAVE_POLLS);
   });
@@ -277,14 +277,18 @@ async function placeAt(mode: WindowMode, shown = true): Promise<void> {
   const { settings, update } = useSettingsStore.getState();
   await applyMaterial(settings.material);
   let monitor = await monitorByName(settings.monitorName);
-  let anchor = settings.anchor;
+  let dock = settings.dock;
+  let hinge = settings.hinge;
   if (!monitor) {
     monitor = await primaryMonitor();
-    if (settings.monitorName) anchor = "top-left";
+    if (settings.monitorName) {
+      dock = "left";
+      hinge = "start";
+    }
   }
-  const name = await applyLayout(mode, anchor, monitor, mode === "compact" ? rowsNow() : 1, { shown });
-  if (name !== settings.monitorName || anchor !== settings.anchor) {
-    await update({ anchor, monitorName: name });
+  const name = await applyLayout(mode, dock, monitor, mode === "compact" ? rowsNow() : 1, { shown, hinge });
+  if (name !== settings.monitorName || dock !== settings.dock || hinge !== settings.hinge) {
+    await update({ dock, hinge, monitorName: name });
   }
 }
 
@@ -339,14 +343,23 @@ export function snapToNearest(): Promise<void> {
     const mode = modeNow();
     const current = useSettingsStore.getState().settings;
     const samePlace =
-      current.anchor === detected.anchor &&
+      current.dock === detected.dock &&
+      current.hinge === detected.hinge &&
       current.monitorName === detected.monitor.name &&
       current.edgeOffset !== null &&
       Math.abs(current.edgeOffset - detected.offset) < 0.002;
-    if (samePlace && (await isNearFrame(mode, detected.anchor, detected.monitor, rowsNow()))) return;
-    await useSettingsStore.getState().update({ anchor: detected.anchor, edgeOffset: detected.offset });
-    const name = await applyLayout(mode, detected.anchor, detected.monitor, rowsNow(), {
+    if (samePlace && (await isNearFrame(mode, detected.dock, detected.monitor, rowsNow(), detected.offset, detected.hinge))) {
+      return;
+    }
+    await useSettingsStore.getState().update({
+      dock: detected.dock,
+      hinge: detected.hinge,
+      edgeOffset: detected.offset,
+    });
+    const name = await applyLayout(mode, detected.dock, detected.monitor, rowsNow(), {
       shown: phaseNow() !== "hidden",
+      offset: detected.offset,
+      hinge: detected.hinge,
     });
     if (name !== useSettingsStore.getState().settings.monitorName) {
       await useSettingsStore.getState().update({ monitorName: name });
@@ -354,11 +367,22 @@ export function snapToNearest(): Promise<void> {
   });
 }
 
+/** Resizes the edge or the hover card when deadlines appear or leave. */
+export function refitDock(): Promise<void> {
+  return run(async () => {
+    if (isDragging() || snapSuppressed()) return;
+    const phase = phaseNow();
+    if (phase === "expanded" || phase === "guide" || phase === "leaving") return;
+    const shown = phase !== "hidden";
+    await applyLayout(phase === "compact" ? "compact" : "edge", dockNow(), null, rowsNow(), { shown });
+  });
+}
+
 /** Adds from the hover card without opening the panel. Today's tasks join the card. */
-export function addFromCompact(title: string, date: string): Promise<boolean> {
+export function addFromCompact(title: string, date: string, deadlineAt?: string | null): Promise<boolean> {
   return new Promise((resolve) => {
     void run(async () => {
-      const task = await useTaskStore.getState().add(title, date);
+      const task = await useTaskStore.getState().add(title, date, deadlineAt);
       resolve(Boolean(task));
       if (!task || task.date !== useTaskStore.getState().today || phaseNow() !== "compact") return;
       const tasks = useTaskStore.getState().tasks;
@@ -368,7 +392,7 @@ export function addFromCompact(title: string, date: string): Promise<boolean> {
       const at = firstDone < 0 ? ids.length : firstDone;
       const next = [...ids.slice(0, at), task.id, ...ids.slice(at)];
       useUiStore.getState().setCompactIds(next);
-      await applyLayout("compact", anchorNow(), null, next.length, { shown: true });
+      await applyLayout("compact", dockNow(), null, next.length, { shown: true });
     });
   });
 }
@@ -438,14 +462,15 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
   if (partial.surface) applySurface(next.surface);
   if (partial.material) await applyMaterial(next.material);
   if (
-    partial.anchor ||
+    partial.dock ||
+    partial.hinge ||
     "edgeOffset" in partial ||
     partial.material ||
     partial.theme ||
     partial.surface ||
     typeof partial.autoHide === "boolean"
   ) {
-    const name = await applyLayout(modeNow(), next.anchor, null, rowsNow());
+    const name = await applyLayout(modeNow(), next.dock, null, rowsNow());
     if (name !== next.monitorName) await useSettingsStore.getState().update({ monitorName: name });
   }
   if (typeof partial.edgeHint === "boolean") {

@@ -11,6 +11,8 @@ interface UiState {
   /** Tasks frozen into the hover card so ticked rows stay put until it closes. */
   compactIds: string[];
   focusAddTick: number;
+  /** Extra hover-card pixels while the add box is choosing a deadline. */
+  compactExtra: number;
   ready: boolean;
   bootError: string | null;
   startupMs: number | null;
@@ -25,6 +27,7 @@ interface UiState {
   setOpenTaskId: (id: string | null) => void;
   setCompactIds: (ids: string[]) => void;
   requestAddFocus: () => void;
+  setCompactExtra: (extra: number) => void;
   setReady: (startupMs: number | null) => void;
   setBootError: (message: string) => void;
   setReducedMotion: (reduced: boolean) => void;
@@ -43,6 +46,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   openTaskId: null,
   compactIds: [],
   focusAddTick: 0,
+  compactExtra: 0,
   ready: false,
   bootError: null,
   startupMs: null,
@@ -57,6 +61,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setOpenTaskId: (openTaskId) => set({ openTaskId }),
   setCompactIds: (compactIds) => set({ compactIds }),
   requestAddFocus: () => set({ focusAddTick: get().focusAddTick + 1, view: "today" }),
+  setCompactExtra: (compactExtra) => set({ compactExtra }),
   setReady: (startupMs) => set({ ready: true, startupMs }),
   setBootError: (bootError) => set({ bootError, ready: true }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),

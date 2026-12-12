@@ -14,6 +14,7 @@ interface TaskRow {
   carry_count: number;
   created_at: string;
   updated_at: string;
+  deadline_at: string | null;
 }
 
 function toTask(row: TaskRow): Task {
@@ -29,14 +30,17 @@ function toTask(row: TaskRow): Task {
     carryCount: row.carry_count,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deadlineAt: row.deadline_at,
   };
 }
+
+const TASK_COLUMNS =
+  "id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at, deadline_at";
 
 export async function listByDate(date: string): Promise<Task[]> {
   const db = await getDb();
   const rows = await db.select<TaskRow[]>(
-    `SELECT id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at
-     FROM tasks WHERE date = $1 ORDER BY sort_order ASC`,
+    `SELECT ${TASK_COLUMNS} FROM tasks WHERE date = $1 ORDER BY sort_order ASC`,
     [date],
   );
   return rows.map(toTask);
@@ -46,8 +50,7 @@ export async function listByDate(date: string): Promise<Task[]> {
 export async function listAfter(date: string): Promise<Task[]> {
   const db = await getDb();
   const rows = await db.select<TaskRow[]>(
-    `SELECT id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at
-     FROM tasks WHERE date > $1 ORDER BY date ASC, sort_order ASC`,
+    `SELECT ${TASK_COLUMNS} FROM tasks WHERE date > $1 ORDER BY date ASC, sort_order ASC`,
     [date],
   );
   return rows.map(toTask);
@@ -57,8 +60,8 @@ export async function insert(task: Task): Promise<void> {
   const db = await getDb();
   await db.execute(
     `INSERT INTO tasks
-      (id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      (id, title, note, date, done, done_at, sort_order, carried_from, carry_count, created_at, updated_at, deadline_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [
       task.id,
       task.title,
@@ -71,6 +74,7 @@ export async function insert(task: Task): Promise<void> {
       task.carryCount,
       task.createdAt,
       task.updatedAt,
+      task.deadlineAt,
     ],
   );
 }
@@ -78,6 +82,11 @@ export async function insert(task: Task): Promise<void> {
 export async function updateTitle(id: string, title: string, updatedAt: string): Promise<void> {
   const db = await getDb();
   await db.execute("UPDATE tasks SET title = $1, updated_at = $2 WHERE id = $3", [title, updatedAt, id]);
+}
+
+export async function updateDeadline(id: string, deadlineAt: string | null, updatedAt: string): Promise<void> {
+  const db = await getDb();
+  await db.execute("UPDATE tasks SET deadline_at = $1, updated_at = $2 WHERE id = $3", [deadlineAt, updatedAt, id]);
 }
 
 export async function updateNote(id: string, note: string, updatedAt: string): Promise<void> {

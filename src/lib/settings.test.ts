@@ -34,6 +34,26 @@ describe("sanitizeSettings tour", () => {
   });
 });
 
+describe("sanitizeSettings dock", () => {
+  it("keeps an existing side when the island edges arrive", () => {
+    expect(sanitizeSettings({ version: 7, anchor: "bottom-right", edgeOffset: 0.2 })).toMatchObject({
+      dock: "right",
+      hinge: "end",
+      edgeOffset: 0.2,
+      deadlineStyle: "glass",
+    });
+    expect(sanitizeSettings({ version: 7, anchor: "top-left" }).dock).toBe("left");
+  });
+
+  it("keeps a saved edge and deadline style", () => {
+    expect(
+      sanitizeSettings({ version: 8, dock: "top", hinge: "start", edgeOffset: 0.5, deadlineStyle: "hourglass" }),
+    ).toMatchObject({ dock: "top", hinge: "start", edgeOffset: 0.5, deadlineStyle: "hourglass" });
+    expect(sanitizeSettings({ version: 8, dock: "nope", deadlineStyle: "candle" }).dock).toBe("left");
+    expect(sanitizeSettings({ version: 8, deadlineStyle: "candle" }).deadlineStyle).toBe("glass");
+  });
+});
+
 describe("sanitizeSettings edge position", () => {
   it("follows the corner until the tab is dragged somewhere", () => {
     expect(sanitizeSettings(null).edgeOffset).toBeNull();

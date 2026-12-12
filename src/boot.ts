@@ -7,7 +7,8 @@ import { celebratePanel } from "./components/effects/SparkBurst";
 import { useSettingsStore } from "./store/useSettingsStore";
 import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
-import { bindWindowEvents, placeInitial, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
+import { openDeadlineCount } from "./lib/deadline";
+import { bindWindowEvents, placeInitial, refitDock, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
 import { applyShortcut, setShortcutHandler } from "./windows/shortcuts";
 
 let started = false;
@@ -36,6 +37,17 @@ function watchAllDone(): void {
   });
 }
 
+function watchDockFit(): void {
+  let marks = -1;
+  useTaskStore.subscribe((state) => {
+    const next = openDeadlineCount([...state.tasks, ...state.upcoming]);
+    if (next === marks) return;
+    marks = next;
+    if (!useUiStore.getState().ready) return;
+    void refitDock();
+  });
+}
+
 function scheduleMidnight(): void {
   window.setTimeout(() => {
     void useTaskStore.getState().maybeRollover().catch((error) => {
@@ -50,6 +62,7 @@ async function bootOnce(): Promise<void> {
     void toggleFromShortcut();
   });
   watchAllDone();
+  watchDockFit();
   const settings = await loadSettings();
   useSettingsStore.getState().replace(settings);
   await saveSettings(settings).catch(() => undefined);

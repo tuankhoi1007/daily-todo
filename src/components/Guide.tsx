@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { formatShortcut } from "../lib/settings";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useUiStore } from "../store/useUiStore";
-import type { Anchor } from "../types";
+import { isHorizontalDock, type Dock, type Hinge } from "../types";
 import { finishGuide } from "../windows/actions";
 import { beginWindowDrag } from "../windows/drag";
 
@@ -13,14 +13,16 @@ interface Step {
   visual: "spot" | "tab" | "compact" | "panel" | "recall";
 }
 
-function edgePlace(anchor: Anchor): string {
-  const vertical = anchor.startsWith("top") ? "trên" : "dưới";
-  const side = anchor.endsWith("left") ? "trái" : "phải";
-  return `góc ${vertical} bên ${side}`;
+function edgePlace(dock: Dock, hinge: Hinge, offset: number | null): string {
+  if (dock === "top") return "mép trên";
+  if (dock === "bottom") return "mép dưới";
+  const low = typeof offset === "number" ? offset >= 0.5 : hinge === "end";
+  const end = low ? "phía dưới" : "phía trên";
+  return dock === "left" ? `mép trái, ${end}` : `mép phải, ${end}`;
 }
 
-function steps(anchor: Anchor, shortcut: string): Step[] {
-  const place = edgePlace(anchor);
+function steps(dock: Dock, hinge: Hinge, offset: number | null, shortcut: string): Step[] {
+  const place = edgePlace(dock, hinge, offset);
   return [
     {
       kicker: "Lần đầu mở",
@@ -31,7 +33,7 @@ function steps(anchor: Anchor, shortcut: string): Step[] {
     {
       kicker: "Dạng nhỏ nhất",
       title: "Thanh việc",
-      body: "Bấm vào thanh để mở thẻ rút gọn. Số trên là việc đã xong, số dưới là tổng. Giữ và kéo nếu muốn đổi góc.",
+      body: "Bấm vào thanh để mở thẻ rút gọn. Số trên là việc đã xong, số dưới là tổng. Giữ và kéo dọc theo mép màn hình. Sang cạnh trên hoặc dưới, thanh thành viên thuốc ngang.",
       visual: "tab",
     },
     {
@@ -43,7 +45,7 @@ function steps(anchor: Anchor, shortcut: string): Step[] {
     {
       kicker: "Bảng đầy đủ",
       title: "Thêm việc và xem lại",
-      body: "Gõ việc mới ở ô trên cùng. Bấm một việc để viết ghi chú. Đồng hồ mở các ngày trước. Bánh răng mở cài đặt: góc neo, kiểu kính, hiệu ứng khi xong.",
+      body: "Gõ việc mới ở ô trên cùng, rồi bấm Hạn nếu việc có giờ phải xong. Mở một việc để đổi hạn. Pin, cốc nước hoặc đồng hồ cát chọn trong Cài đặt. Đồng hồ mở các ngày trước.",
       visual: "panel",
     },
     {
@@ -56,11 +58,13 @@ function steps(anchor: Anchor, shortcut: string): Step[] {
 }
 
 export function Guide() {
-  const anchor = useSettingsStore((state) => state.settings.anchor);
+  const dock = useSettingsStore((state) => state.settings.dock);
+  const hinge = useSettingsStore((state) => state.settings.hinge);
+  const offset = useSettingsStore((state) => state.settings.edgeOffset);
   const shortcut = useSettingsStore((state) => state.settings.shortcut);
   const step = useUiStore((state) => state.guideStep);
   const setStep = useUiStore((state) => state.setGuideStep);
-  const list = steps(anchor, formatShortcut(shortcut));
+  const list = steps(dock, hinge, offset, formatShortcut(shortcut));
   const index = Math.min(step, list.length - 1);
   const current = list[index];
   const last = index === list.length - 1;
@@ -86,7 +90,7 @@ export function Guide() {
       {current.visual === "spot" && <span className="guide-beacon" aria-hidden="true" />}
       <p className="guide-kicker">{current.kicker}</p>
       <h2>{current.title}</h2>
-      <StepVisual kind={current.visual} anchor={anchor} shortcut={formatShortcut(shortcut)} />
+      <StepVisual kind={current.visual} dock={dock} shortcut={formatShortcut(shortcut)} />
       <p>{current.body}</p>
       <div className="guide-foot">
         <div className="guide-dots" role="tablist" aria-label="Các bước hướng dẫn">
@@ -118,22 +122,21 @@ export function Guide() {
   );
 }
 
-function StepVisual({ kind, anchor, shortcut }: { kind: Step["visual"]; anchor: Anchor; shortcut: string }) {
-  if (kind === "spot") return <CornerDiagram anchor={anchor} />;
+function StepVisual({ kind, dock, shortcut }: { kind: Step["visual"]; dock: Dock; shortcut: string }) {
+  if (kind === "spot") return <CornerDiagram dock={dock} />;
   if (kind === "tab") return <TabMock />;
   if (kind === "compact") return <CompactMock />;
   if (kind === "panel") return <PanelMock />;
   return <ShortcutMock shortcut={shortcut} />;
 }
 
-function CornerDiagram({ anchor }: { anchor: Anchor }) {
-  const top = anchor.startsWith("top");
-  const left = anchor.endsWith("left");
+function CornerDiagram({ dock }: { dock: Dock }) {
+  const horizontal = isHorizontalDock(dock);
   return (
     <div className="guide-visual" aria-hidden="true">
       <div className="guide-monitor">
-        <span className={`guide-hotstrip ${top ? "top" : "bottom"} ${left ? "left" : "right"}`} />
-        <span className={`guide-cursor to-${anchor}`}>
+        <span className={`guide-hotstrip ${horizontal ? "along" : "side"} ${dock}`} />
+        <span className={`guide-cursor to-${dock}`}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
             <path d="M2.2 1.2 13.4 7.6 7.6 8.8 5.8 14.4Z" fill="currentColor" />
           </svg>

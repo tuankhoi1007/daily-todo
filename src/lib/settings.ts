@@ -1,11 +1,17 @@
 import {
   ANCHORS,
   COMPLETION_EFFECTS,
+  DEADLINE_STYLES,
+  DOCKS,
+  HINGES,
   MATERIALS,
   SURFACES,
   THEMES,
   type Anchor,
   type CompletionEffect,
+  type DeadlineStyle,
+  type Dock,
+  type Hinge,
   type Settings,
   type Surface,
   type ThemeMode,
@@ -18,7 +24,7 @@ export const WINDOWS_SHORTCUT = "CommandOrControl+Alt+Space";
 export const MAC_SHORTCUT = "CommandOrControl+Alt+Shift+D";
 export const FALLBACK_SHORTCUT = "CommandOrControl+Alt+T";
 
-export const SETTINGS_VERSION = 7;
+export const SETTINGS_VERSION = 8;
 
 export function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
@@ -32,8 +38,10 @@ export const DEFAULT_SHORTCUT = defaultShortcut();
 
 export const DEFAULT_SETTINGS: Settings = {
   version: SETTINGS_VERSION,
-  anchor: "top-left",
+  dock: "left",
+  hinge: "start",
   edgeOffset: null,
+  deadlineStyle: "glass",
   monitorName: null,
   effect: "glowslide",
   sinkTint: "plain",
@@ -62,10 +70,13 @@ export function sanitizeSettings(raw: unknown): Settings {
   const beforeAutoHide = version < 3;
   const storedEffect = (value as { effect?: unknown }).effect;
   const rawEffect = storedEffect === "glow" || storedEffect === "slide" ? "glowslide" : storedEffect;
+  const place = migrateDock(value, version);
   return {
     version: SETTINGS_VERSION,
-    anchor: beforeAutoHide ? DEFAULT_SETTINGS.anchor : oneOf(value.anchor, ANCHORS, DEFAULT_SETTINGS.anchor),
+    dock: place.dock,
+    hinge: place.hinge,
     edgeOffset: beforeAutoHide ? null : offset(value.edgeOffset),
+    deadlineStyle: oneOf(value.deadlineStyle, DEADLINE_STYLES, DEFAULT_SETTINGS.deadlineStyle),
     monitorName: typeof value.monitorName === "string" && value.monitorName ? value.monitorName : null,
     effect: version < 4 ? "glowslide" : oneOf(rawEffect, COMPLETION_EFFECTS, DEFAULT_SETTINGS.effect),
     sinkTint: value.sinkTint === "color" ? "color" : "plain",
@@ -154,4 +165,16 @@ export function resolveShortcut(value: unknown, version: number, mac = isMacPlat
   return value;
 }
 
-export type { Anchor, CompletionEffect, Settings, Surface, ThemeMode, WindowMaterial };
+/** Version 7 stored a corner. Sides stay on that side; top and bottom are chosen later by dragging. */
+function migrateDock(value: Partial<Settings> & { anchor?: unknown }, version: number): { dock: Dock; hinge: Hinge } {
+  const legacy = oneOf(value.anchor, ANCHORS, "top-left");
+  const legacyDock: Dock = legacy.endsWith("right") ? "right" : "left";
+  const legacyHinge: Hinge = legacy.startsWith("bottom") ? "end" : "start";
+  if (version < 8) return { dock: legacyDock, hinge: legacyHinge };
+  return {
+    dock: oneOf(value.dock, DOCKS, legacyDock),
+    hinge: oneOf(value.hinge, HINGES, legacyHinge),
+  };
+}
+
+export type { Anchor, CompletionEffect, DeadlineStyle, Dock, Hinge, Settings, Surface, ThemeMode, WindowMaterial };

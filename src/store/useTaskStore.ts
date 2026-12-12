@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import * as tasksRepo from "../db/tasksRepo";
 import { localToday } from "../lib/date";
+import { normalizeDeadline } from "../lib/deadline";
 import type { DayStat, Task } from "../types";
 
 interface UndoState {
@@ -19,11 +20,12 @@ interface TaskState {
   undo: UndoState | null;
   init: () => Promise<void>;
   maybeRollover: () => Promise<void>;
-  add: (title: string, date?: string) => Promise<Task | null>;
+  add: (title: string, date?: string, deadlineAt?: string | null) => Promise<Task | null>;
   moveToToday: (id: string) => Promise<void>;
   toggle: (id: string) => Promise<void>;
   rename: (id: string, title: string) => Promise<void>;
   updateNote: (id: string, note: string) => Promise<void>;
+  setDeadline: (id: string, deadlineAt: string | null) => Promise<void>;
   remove: (id: string) => void;
   undoRemove: () => void;
   reorder: (ids: string[]) => Promise<void>;
@@ -105,7 +107,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
         upcoming: undoId ? upcoming.filter((task) => task.id !== undoId) : upcoming,
       });
     },
-    add: async (title, date) => {
+    add: async (title, date, deadlineAt = null) => {
       const trimmed = title.trim();
       if (!trimmed) return null;
       const today = get().today;
@@ -128,6 +130,7 @@ export const useTaskStore = create<TaskState>((set, get) => {
         carryCount: 0,
         createdAt: now,
         updatedAt: now,
+        deadlineAt: normalizeDeadline(deadlineAt),
       };
       if (later) set({ upcoming: [...prevUpcoming, task].sort(byDay) });
       else set({ tasks: [...prevTasks, task] });
@@ -171,6 +174,27 @@ export const useTaskStore = create<TaskState>((set, get) => {
         await tasksRepo.toggle(id, now);
       } catch (error) {
         set({ tasks: prev });
+        fail(error);
+      }
+    },
+    setDeadline: async (id, deadlineAt) => {
+      const prev = { tasks: get().tasks, upcoming: get().upcoming, historyTasks: get().historyTasks };
+      const now = new Date().toISOString();
+      const patch = (task: Task) => (task.id === id ? { ...task, deadlineAt, updatedAt: now } : task);
+      const touched =
+        prev.tasks.some((task) => task.id === id) ||
+        prev.upcoming.some((task) => task.id === id) ||
+        prev.historyTasks.some((task) => task.id === id);
+      if (!touched) return;
+      set({
+        tasks: prev.tasks.map(patch),
+        upcoming: prev.upcoming.map(patch),
+        historyTasks: prev.historyTasks.map(patch),
+      });
+      try {
+        await tasksRepo.updateDeadline(id, deadlineAt, now);
+      } catch (error) {
+        set(prev);
         fail(error);
       }
     },

@@ -6,6 +6,7 @@ import { EdgeTab } from "./components/EdgeTab";
 import { ExpandedPanel } from "./components/ExpandedPanel";
 import { Guide } from "./components/Guide";
 import { useSettingsStore } from "./store/useSettingsStore";
+import { isHorizontalDock } from "./types";
 import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
 import "./styles/globals.css";
@@ -19,7 +20,7 @@ export default function App() {
   const flash = useUiStore((state) => state.allDoneFlash);
   const tasks = useTaskStore((state) => state.tasks);
   const allDone = tasks.length > 0 && tasks.every((task) => task.done);
-  const anchor = useSettingsStore((state) => state.settings.anchor);
+  const dock = useSettingsStore((state) => state.settings.dock);
   const edgeHint = useSettingsStore((state) => state.settings.edgeHint);
   const lastShape = useRef<"edge" | "compact" | "expanded" | "guide">("edge");
 
@@ -62,7 +63,7 @@ export default function App() {
   const motion = phase === "leaving" ? " leaving" : " entering";
   const flags = shape === "expanded" || shape === "guide" ? "" : `${allDone ? " all-done" : ""}${flash ? " flash" : ""}`;
   return (
-    <div className="stage" data-side={anchor.endsWith("right") ? "right" : "left"} data-anchor={anchor}>
+    <div className="stage" data-dock={dock} data-axis={isHorizontalDock(dock) ? "horizontal" : "vertical"}>
       {phase === "hidden" && edgeHint && <div className="edge-hint" aria-hidden="true" />}
       {phase !== "hidden" && shape === "guide" && (
         <div className={`glass glass-guide${motion}`}>

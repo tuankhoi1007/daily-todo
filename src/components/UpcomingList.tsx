@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { dayLabel } from "../lib/date";
+import { deadlineChip } from "../lib/deadline";
+import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
+import { DeadlineMark } from "./DeadlineMark";
+import { DeadlinePicks } from "./DeadlinePicks";
 
 /** Tasks planned for later days. Each one joins today's list on its day. */
 export function UpcomingList() {
@@ -8,8 +12,11 @@ export function UpcomingList() {
   const today = useTaskStore((state) => state.today);
   const moveToToday = useTaskStore((state) => state.moveToToday);
   const remove = useTaskStore((state) => state.remove);
+  const setDeadline = useTaskStore((state) => state.setDeadline);
+  const deadlineStyle = useSettingsStore((state) => state.settings.deadlineStyle);
   const [open, setOpen] = useState(true);
   const [fullId, setFullId] = useState<string | null>(null);
+  const [deadlineId, setDeadlineId] = useState<string | null>(null);
   if (upcoming.length === 0) return null;
 
   return (
@@ -21,13 +28,33 @@ export function UpcomingList() {
         upcoming.map((task) => (
           <div
             key={task.id}
-            className={fullId === task.id ? "card upcoming-row full" : "card upcoming-row"}
+            className={["card", "upcoming-row", fullId === task.id ? "full" : "", deadlineId === task.id ? "picking" : ""]
+              .filter(Boolean)
+              .join(" ")}
             onClick={() => setFullId(fullId === task.id ? null : task.id)}
           >
             <span className="day-chip">{dayLabel(task.date, today)}</span>
+            {task.deadlineAt && (
+              <span className="mark-slot">
+                <DeadlineMark style={deadlineStyle} deadlineAt={task.deadlineAt} taskTitle={task.title} size={15} />
+              </span>
+            )}
             <span className="task-title" title={fullId === task.id ? undefined : task.title}>
               {task.title}
             </span>
+            <button
+              type="button"
+              className="day-pick deadline-toggle"
+              data-later={task.deadlineAt ? "true" : "false"}
+              aria-pressed={deadlineId === task.id}
+              aria-label={task.deadlineAt ? `Đổi hạn ${task.title}` : `Thêm hạn cho ${task.title}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                setDeadlineId(deadlineId === task.id ? null : task.id);
+              }}
+            >
+              {task.deadlineAt ? deadlineChip(task.deadlineAt) : "Hạn"}
+            </button>
             <button
               type="button"
               className="text-btn"
@@ -51,6 +78,20 @@ export function UpcomingList() {
             >
               ×
             </button>
+            {deadlineId === task.id && (
+              <DeadlinePicks
+                value={task.deadlineAt}
+                onPick={(iso, source) => {
+                  void setDeadline(task.id, iso);
+                  if (source === "preset") setDeadlineId(null);
+                }}
+                onClear={() => {
+                  void setDeadline(task.id, null);
+                  setDeadlineId(null);
+                }}
+                onDismiss={() => setDeadlineId(null)}
+              />
+            )}
           </div>
         ))}
     </>

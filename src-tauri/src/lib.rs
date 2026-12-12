@@ -48,7 +48,7 @@ struct Clip {
     #[allow(dead_code)]
     is_edge: bool,
     #[allow(dead_code)]
-    right_side: bool,
+    dock: String,
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -85,10 +85,12 @@ fn place_window(
     flat: bool,
     shown: bool,
     is_edge: bool,
-    right_side: bool,
+    dock: String,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
-    let _ = (shown, is_edge, right_side);
+    let _ = shown;
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let _ = (is_edge, &dock);
     window
         .set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }))
         .map_err(|error| error.to_string())?;
@@ -110,7 +112,7 @@ fn place_window(
             dark,
             flat,
             is_edge,
-            right_side,
+            dock,
         });
     }
     #[cfg(target_os = "windows")]
@@ -135,7 +137,7 @@ fn place_window(
         });
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = (radius, pad, material, dark, flat, is_edge, right_side);
+    let _ = (radius, pad, material, dark, flat);
     Ok(())
 }
 
@@ -168,10 +170,14 @@ fn prefer_placed_zone(fallback: [i32; 4]) -> [i32; 4] {
 /// Thin 4pt strip along the screen bezel the edge tab sits on. Stays clear of
 /// the macOS menu bar and window traffic-light buttons so top-left clicks go through.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn edge_strip_zone(x: i32, y: i32, w: i32, h: i32, scale: f64, right_side: bool) -> [i32; 4] {
+fn edge_strip_zone(x: i32, y: i32, w: i32, h: i32, scale: f64, dock: &str) -> [i32; 4] {
     let strip = (4.0 * scale).round().max(2.0) as i32;
-    let left = if right_side { x + w - strip } else { x - strip };
-    [left, y, strip * 2, h.max(1)]
+    match dock {
+        "right" => [x + w - strip, y, strip * 2, h.max(1)],
+        "top" => [x, y - strip, w.max(1), strip * 2],
+        "bottom" => [x, y + h - strip, w.max(1), strip * 2],
+        _ => [x - strip, y, strip * 2, h.max(1)],
+    }
 }
 
 /// Over a fullscreen app the menu bar is hidden, so the top corner is where
@@ -660,7 +666,7 @@ fn schedule_macos_finish(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
-fn remember_reveal_rect(window: &tauri::WebviewWindow, right_side: bool) {
+fn remember_reveal_rect(window: &tauri::WebviewWindow, dock: &str) {
     let Ok(pos) = window.outer_position() else {
         return;
     };
@@ -680,7 +686,7 @@ fn remember_reveal_rect(window: &tauri::WebviewWindow, right_side: bool) {
     let y = (pos.y as f64 * ratio).round() as i32;
     let w = (size.width as f64 * ratio).round() as i32;
     let h = (size.height as f64 * ratio).round() as i32;
-    let zone = edge_strip_zone(x, y, w, h, pri_scale, right_side);
+    let zone = edge_strip_zone(x, y, w, h, pri_scale, dock);
     *PLACED
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(zone);
@@ -838,7 +844,7 @@ fn finish_window(window: &tauri::WebviewWindow) {
         .clone();
     if let Some(ref item) = clip {
         if item.is_edge {
-            remember_reveal_rect(window, item.right_side);
+            remember_reveal_rect(window, &item.dock);
         }
     }
     let shown = WIDGET_SHOWN.load(Ordering::SeqCst);

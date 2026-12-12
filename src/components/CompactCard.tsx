@@ -7,6 +7,7 @@ import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Task } from "../types";
+import { DeadlineMark } from "./DeadlineMark";
 import { addFromCompact, closeCompact, expand, holdCompact } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
@@ -67,6 +68,7 @@ function CompactRow({ task, openCount }: { task: Task; openCount: number }) {
   const toggle = useTaskStore((state) => state.toggle);
   const effect = useSettingsStore((state) => state.settings.effect);
   const sinkTint = useSettingsStore((state) => state.settings.sinkTint);
+  const deadlineStyle = useSettingsStore((state) => state.settings.deadlineStyle);
   const sound = useSettingsStore((state) => state.settings.sound);
   const reduced = useUiStore((state) => state.reducedMotion);
   const [celebrate, setCelebrate] = useState(false);
@@ -83,6 +85,11 @@ function CompactRow({ task, openCount }: { task: Task; openCount: number }) {
       className={["compact-row", ...taskSurface(effect, sinkTint, task.done, celebrate)].join(" ")}
       transition={{ layout: { duration: reduced ? 0 : 0.28, ease: "easeOut" } }}
     >
+      {task.deadlineAt && !task.done && (
+        <span className="mark-slot">
+          <DeadlineMark style={deadlineStyle} deadlineAt={task.deadlineAt} taskTitle={task.title} />
+        </span>
+      )}
       <span className="check-slot">
         <Checkbox
           done={task.done}

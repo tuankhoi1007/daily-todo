@@ -12,6 +12,7 @@ import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Task } from "../types";
 import { Checkbox } from "./Checkbox";
+import { DeadlineMark } from "./DeadlineMark";
 import { sparkFrom } from "./effects/SparkBurst";
 import { TaskDetail } from "./TaskDetail";
 
@@ -80,6 +81,7 @@ function TaskCard({
 }) {
   const effect = useSettingsStore((state) => state.settings.effect);
   const sinkTint = useSettingsStore((state) => state.settings.sinkTint);
+  const deadlineStyle = useSettingsStore((state) => state.settings.deadlineStyle);
   const sound = useSettingsStore((state) => state.settings.sound);
   const reduced = useUiStore((state) => state.reducedMotion);
   const selectedId = useUiStore((state) => state.selectedId);
@@ -167,6 +169,11 @@ function TaskCard({
           setEditingId(task.id);
         }}
       >
+        {task.deadlineAt && !task.done && (
+          <span className="mark-slot">
+            <DeadlineMark style={deadlineStyle} deadlineAt={task.deadlineAt} taskTitle={task.title} size={15} />
+          </span>
+        )}
         {!readOnly && (
           <button
             type="button"
