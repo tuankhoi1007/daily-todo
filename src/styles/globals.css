@@ -809,6 +809,7 @@ button.deadline-toggle[aria-pressed="true"] {
 .text-btn { padding: 4px 8px; border-radius: 999px; }
 .text-btn:hover { background: var(--chip-hover); color: var(--text); }
 .guide-replay { align-self: flex-start; padding-left: 0; }
+.settings .text-btn:disabled { opacity: 0.45; cursor: default; }
 .danger-text { color: var(--danger); text-align: left; }
 
 .segmented,

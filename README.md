@@ -67,6 +67,12 @@ Sau khi cài, app nằm ở khay hệ thống (menu bar trên macOS). Đưa chu�
 2. Ở mục Hạn chót, chọn Pin, Cốc nước hoặc Đồng hồ cát.
 3. Ba mẫu xem trước hiện cùng lúc. Kiểu đã chọn áp cho mọi việc.
 
+## Cập nhật
+
+Mỗi lần mở, bản đã cài hỏi GitHub xem có số phiên bản cao hơn không. Nếu có, app tải bộ cài đã ký, cài đè, rồi tự mở lại. Trong Cài đặt có mục Cập nhật để kiểm tra tay.
+
+Bản `0.1.0` đang cài trên máy chưa có mã này, nên không tự cập nhật được. Phải cài tay một lần bản `0.1.1`. Từ bản đó trở đi, release có số cao hơn sẽ tự cài.
+
 ## Làm bản tiếp theo
 
 ```bash
@@ -86,3 +92,12 @@ Chỗ sửa chính:
 - `src/components/TaskDetail.tsx` — đổi hạn của việc đã có.
 - `src/db/migrations.ts` — cột `deadline_at`. Cơ sở dữ liệu cũ được thêm cột khi mở app.
 - `src/lib/settings.ts` — phiên bản cài đặt 8. Góc neo cũ thành `dock` và `hinge`.
+- `src/lib/updates.ts` — kiểm tra và cài bản mới. Số phiên bản nằm trong `src-tauri/tauri.conf.json`.
+
+Phát hành một bản để app tự cập nhật:
+
+1. Tăng `version` trong `src-tauri/tauri.conf.json`.
+2. Đưa code đó lên `main`.
+3. Gắn tag đúng số đó, ví dụ `git tag v0.1.1` rồi `git push origin v0.1.1`.
+
+GitHub sẽ build bộ cài Windows và macOS, ký bằng khóa trong secret `TAURI_SIGNING_PRIVATE_KEY`, và đăng `latest.json`. Khóa bí mật không nằm trong git. Bản sao ở máy này nằm trong thư mục `.tauri` của người dùng, ngoài repo. Mất cả secret lẫn file đó thì các bản đã cài không nhận được bản sau.

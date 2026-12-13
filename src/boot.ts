@@ -8,6 +8,7 @@ import { useSettingsStore } from "./store/useSettingsStore";
 import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
 import { openDeadlineCount } from "./lib/deadline";
+import { installAvailableUpdate, updatesEnabled } from "./lib/updates";
 import { bindWindowEvents, placeInitial, refitDock, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
 import { applyShortcut, setShortcutHandler } from "./windows/shortcuts";
 
@@ -96,6 +97,7 @@ async function bootOnce(): Promise<void> {
   }
   const startupMs = await invoke<number>("startup_elapsed_ms").catch(() => null);
   useUiStore.getState().setReady(startupMs);
+  if (updatesEnabled()) void installAvailableUpdate({ quiet: true });
 }
 
 export function boot(): Promise<void> {
