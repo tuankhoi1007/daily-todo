@@ -96,15 +96,60 @@ export function sanitizeSettings(raw: unknown): Settings {
   };
 }
 
-export function formatShortcut(shortcut: string): string {
-  if (!isMacPlatform()) return shortcut.replace("CommandOrControl", "Ctrl");
+const MAC_KEY_LABELS: Record<string, string> = {
+  Enter: "↩",
+  Tab: "⇥",
+  Backspace: "⌫",
+  Delete: "⌦",
+  Escape: "⎋",
+};
+
+const KEY_LABELS: Record<string, string> = {
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backquote: "`",
+  PageUp: "PgUp",
+  PageDown: "PgDn",
+};
+
+function keyLabel(key: string, mac: boolean): string {
+  if (mac && MAC_KEY_LABELS[key]) return MAC_KEY_LABELS[key];
+  if (KEY_LABELS[key]) return KEY_LABELS[key];
+  if (/^Numpad\d$/.test(key)) return `Num ${key.slice(6)}`;
+  return key;
+}
+
+/** Shows a stored shortcut the way the platform writes it: ⌃⌥⇧⌘K on macOS, Ctrl+Alt+K elsewhere. */
+export function formatShortcut(shortcut: string, mac = isMacPlatform()): string {
   const parts = shortcut.split("+");
-  const key = parts[parts.length - 1] ?? "";
+  const key = keyLabel(parts[parts.length - 1] ?? "", mac);
   const mods = new Set(parts.slice(0, -1));
+  if (!mac) {
+    const names = [
+      mods.has("CommandOrControl") || mods.has("Control") || mods.has("Ctrl") ? "Ctrl" : "",
+      mods.has("Super") || mods.has("Command") || mods.has("Meta") ? "Win" : "",
+      mods.has("Alt") ? "Alt" : "",
+      mods.has("Shift") ? "Shift" : "",
+    ].filter(Boolean);
+    return [...names, key].join("+");
+  }
   const symbols = [
+    mods.has("Control") || mods.has("Ctrl") ? "⌃" : "",
     mods.has("Alt") ? "⌥" : "",
     mods.has("Shift") ? "⇧" : "",
-    mods.has("CommandOrControl") || mods.has("Command") || mods.has("Control") ? "⌘" : "",
+    mods.has("CommandOrControl") || mods.has("Command") || mods.has("Super") || mods.has("Meta") ? "⌘" : "",
   ].join("");
   return `${symbols}${key}`;
 }
@@ -131,27 +176,80 @@ export interface ShortcutKey {
   shiftKey: boolean;
 }
 
+const MODIFIER_KEYS = ["Control", "Shift", "Alt", "Meta", "OS", "AltGraph", "CapsLock", "Fn"];
+
+/** Physical keys the global-shortcut registrar accepts by their `code` name. */
+const NAMED_CODES = new Set([
+  "Minus",
+  "Equal",
+  "BracketLeft",
+  "BracketRight",
+  "Backslash",
+  "Semicolon",
+  "Quote",
+  "Comma",
+  "Period",
+  "Slash",
+  "Backquote",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Enter",
+  "Tab",
+  "Backspace",
+  "Delete",
+  "Insert",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+export function isModifierKey(event: Pick<ShortcutKey, "key">): boolean {
+  return MODIFIER_KEYS.includes(event.key);
+}
+
 /**
  * Builds a global-shortcut string. Uses `code` so Option on macOS does not
  * turn the letter into a special character the shortcut registrar rejects.
+ * Control and Command stay apart on macOS; on Windows the Win key is Super.
  */
-export function shortcutFromKeyboard(event: ShortcutKey): string | null {
-  if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return null;
+export function shortcutFromKeyboard(event: ShortcutKey, mac = isMacPlatform()): string | null {
+  if (isModifierKey(event)) return null;
   const parts: string[] = [];
-  if (event.ctrlKey || event.metaKey) parts.push("CommandOrControl");
-  if (event.altKey) parts.push("Alt");
-  if (event.shiftKey) parts.push("Shift");
+  if (mac) {
+    if (event.metaKey) parts.push("CommandOrControl");
+    if (event.ctrlKey) parts.push("Control");
+    if (event.altKey) parts.push("Alt");
+    if (event.shiftKey) parts.push("Shift");
+  } else {
+    if (event.ctrlKey) parts.push("CommandOrControl");
+    if (event.metaKey) parts.push("Super");
+    if (event.altKey) parts.push("Alt");
+    if (event.shiftKey) parts.push("Shift");
+  }
   const key = shortcutKeyName(event);
   if (!key || parts.length === 0) return null;
   parts.push(key);
   return parts.join("+");
 }
 
+/** Why a key press cannot become a shortcut, or null when it can. */
+export function shortcutProblem(event: ShortcutKey, mac = isMacPlatform()): string | null {
+  if (isModifierKey(event)) return null;
+  if (!shortcutKeyName(event)) return "Phím này không dùng làm phím tắt được. Thử chữ cái, số hoặc F1–F24.";
+  if (shortcutFromKeyboard(event, mac)) return null;
+  return mac ? "Cần giữ thêm ⌘, ⌃, ⌥ hoặc ⇧." : "Cần giữ thêm Ctrl, Alt, Shift hoặc Win.";
+}
+
 function shortcutKeyName(event: ShortcutKey): string | null {
   if (event.code === "Space" || event.key === " ") return "Space";
   if (/^Key[A-Z]$/.test(event.code)) return event.code.slice(3);
   if (/^Digit[0-9]$/.test(event.code)) return event.code.slice(5);
+  if (/^Numpad[0-9]$/.test(event.code)) return event.code;
   if (/^F\d{1,2}$/.test(event.code)) return event.code;
+  if (NAMED_CODES.has(event.code)) return event.code;
   if (/^F\d{1,2}$/.test(event.key)) return event.key;
   if (event.key.length === 1 && /^[a-zA-Z0-9]$/.test(event.key)) return event.key.toUpperCase();
   return null;

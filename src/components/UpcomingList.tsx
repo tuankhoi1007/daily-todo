@@ -21,9 +21,12 @@ export function UpcomingList() {
 
   return (
     <>
-      <button type="button" className="group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Thu gọn" : "Hiện"} sắp tới · {upcoming.length}
-      </button>
+      <div className="group-head">
+        <span>Sắp tới · {upcoming.length}</span>
+        <button type="button" className="chip-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Thu gọn" : "Hiện"}
+        </button>
+      </div>
       {open &&
         upcoming.map((task) => (
           <div

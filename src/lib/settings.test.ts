@@ -4,6 +4,8 @@ import {
   resolveShortcut,
   sanitizeSettings,
   shortcutFromKeyboard,
+  shortcutProblem,
+  formatShortcut,
   WINDOWS_SHORTCUT,
 } from "./settings";
 
@@ -95,7 +97,7 @@ describe("shortcutFromKeyboard", () => {
         ctrlKey: false,
         altKey: true,
         shiftKey: true,
-      }),
+      }, true),
     ).toBe("CommandOrControl+Alt+Shift+D");
   });
 
@@ -110,5 +112,46 @@ describe("shortcutFromKeyboard", () => {
         shiftKey: false,
       }),
     ).toBeNull();
+  });
+
+  const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>>) => ({
+    key,
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...mods,
+  });
+
+  it("keeps Control apart from Command on macOS", () => {
+    expect(shortcutFromKeyboard(press("k", "KeyK", { ctrlKey: true, altKey: true }), true)).toBe("Control+Alt+K");
+    expect(formatShortcut("Control+Alt+K", true)).toBe("⌃⌥K");
+    expect(formatShortcut("CommandOrControl+Control+Shift+K", true)).toBe("⌃⇧⌘K");
+  });
+
+  it("maps Ctrl and the Win key on Windows", () => {
+    expect(shortcutFromKeyboard(press("k", "KeyK", { ctrlKey: true, shiftKey: true }), false)).toBe(
+      "CommandOrControl+Shift+K",
+    );
+    expect(shortcutFromKeyboard(press("k", "KeyK", { metaKey: true, altKey: true }), false)).toBe("Super+Alt+K");
+    expect(formatShortcut("CommandOrControl+Super+Alt+K", false)).toBe("Ctrl+Win+Alt+K");
+  });
+
+  it("accepts punctuation, arrows and keypad digits", () => {
+    expect(shortcutFromKeyboard(press(".", "Period", { metaKey: true, altKey: true }), true)).toBe(
+      "CommandOrControl+Alt+Period",
+    );
+    expect(shortcutFromKeyboard(press("ArrowUp", "ArrowUp", { ctrlKey: true }), false)).toBe("CommandOrControl+ArrowUp");
+    expect(shortcutFromKeyboard(press("5", "Numpad5", { altKey: true }), false)).toBe("Alt+Numpad5");
+    expect(formatShortcut("CommandOrControl+Alt+Period", true)).toBe("⌥⌘.");
+    expect(formatShortcut("CommandOrControl+ArrowUp", false)).toBe("Ctrl+↑");
+  });
+
+  it("explains why a key press was not taken", () => {
+    expect(shortcutProblem(press("Shift", "ShiftLeft", { shiftKey: true }), true)).toBeNull();
+    expect(shortcutProblem(press("k", "KeyK", {}), true)).toBe("Cần giữ thêm ⌘, ⌃, ⌥ hoặc ⇧.");
+    expect(shortcutProblem(press("Unidentified", "IntlRo", { metaKey: true }), true)).toMatch(/không dùng/);
+    expect(shortcutProblem(press("k", "KeyK", { metaKey: true }), true)).toBeNull();
   });
 });

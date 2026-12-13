@@ -479,11 +479,12 @@ export async function commitSettings(partial: Partial<Settings>): Promise<void> 
   if (partial.autoHide === false && phaseNow() === "hidden") await run(() => toEdgeNow(false));
   if (partial.shortcut) {
     try {
-      const bound = await applyShortcut(next.shortcut);
+      const bound = await applyShortcut(next.shortcut, prev.shortcut);
       if (bound !== next.shortcut) {
         await useSettingsStore.getState().update({ shortcut: bound });
+        const kept = bound === prev.shortcut ? "vẫn giữ" : "đã chuyển sang";
         useTaskStore.getState().reportError(
-          new Error(`Phím tắt bị chiếm, đã chuyển sang ${formatShortcut(bound)}`),
+          new Error(`${formatShortcut(next.shortcut)} đang bị app khác dùng, ${kept} ${formatShortcut(bound)}`),
         );
       }
     } catch (error) {

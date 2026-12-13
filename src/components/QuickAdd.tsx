@@ -6,6 +6,7 @@ import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import { refitDock } from "../windows/actions";
 import { DeadlinePicks } from "./DeadlinePicks";
+import { IconDown } from "./icons";
 
 const OTHER_DAY = "other";
 
@@ -129,9 +130,6 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
       }}
     >
       <div className="quick-add-row">
-        <span className="quick-plus" aria-hidden="true">
-          +
-        </span>
         <input
           ref={inputRef}
           value={value}
@@ -184,9 +182,11 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
             }}
           />
         ) : (
+          <span className="day-pick-wrap">
           <select
             className="day-pick"
             value={date}
+            style={{ width: `calc(${dayLabel(date, today).length}ch + 26px)` }}
             aria-label="Ngày làm"
             title="Ngày làm"
             data-later={date !== today}
@@ -206,6 +206,8 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
             ))}
             <option value={OTHER_DAY}>Ngày khác…</option>
           </select>
+          <IconDown />
+          </span>
         )}
         <button
           type="button"

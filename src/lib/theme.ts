@@ -16,6 +16,11 @@ export function applySurface(surface: Surface): void {
   document.documentElement.dataset.surface = surface;
 }
 
+/** Liquid Glass is the macOS look; Windows keeps the frosted Glass look. */
+export function applyLook(mac: boolean): void {
+  document.documentElement.dataset.look = mac ? "liquid" : "glass";
+}
+
 export function watchSystemTheme(getTheme: () => ThemeMode): () => void {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const onChange = () => applyTheme(getTheme());

@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { DndContext } from "@dnd-kit/core";
 import { formatViDate } from "../lib/date";
 import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
+import { IconChevron } from "./icons";
 import { TaskItem } from "./TaskItem";
 
 export function HistoryView() {
@@ -39,14 +40,28 @@ export function HistoryView() {
   return (
     <div className="scroll list">
       {history.length === 0 && <p className="empty">Chưa có ngày nào trước đây.</p>}
-      {history.map((day) => (
-        <button key={day.date} type="button" className="day-row" onClick={() => setHistoryDate(day.date)}>
-          <span>{formatViDate(day.date)}</span>
-          <strong>
-            {day.done}/{day.total}
-          </strong>
-        </button>
-      ))}
+      {history.map((day, index) => {
+        const month = monthLabel(day.date);
+        const showMonth = index === 0 || monthLabel(history[index - 1]!.date) !== month;
+        return (
+          <Fragment key={day.date}>
+            {showMonth && <p className="group-head month-head">{month}</p>}
+            <button type="button" className="day-row" onClick={() => setHistoryDate(day.date)}>
+              <span>{formatViDate(day.date)}</span>
+              <em>
+                {day.done}/{day.total}
+              </em>
+              <IconChevron />
+            </button>
+          </Fragment>
+        );
+      })}
     </div>
   );
+}
+
+function monthLabel(iso: string): string {
+  const [year, month] = iso.split("-");
+  const thisYear = String(new Date().getFullYear());
+  return year === thisYear ? `Tháng ${Number(month)}` : `Tháng ${Number(month)}, ${year}`;
 }
