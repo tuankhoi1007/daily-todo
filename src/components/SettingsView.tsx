@@ -1,6 +1,8 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { installAvailableUpdate, subscribeUpdate, updateStatusText, updatesEnabled, type UpdatePhase } from "../lib/updates";
 import { formatShortcut, isMacPlatform, shortcutFromKeyboard } from "../lib/settings";
 import { playTick } from "../lib/sound";
 import { accentColors } from "../lib/theme";
@@ -264,6 +266,8 @@ export function SettingsView() {
         )}
       </section>
 
+      <UpdateSection />
+
       <section>
         <button type="button" className="text-btn danger-text" onClick={() => void getCurrentWindow().close()}>
           Thoát
@@ -271,6 +275,35 @@ export function SettingsView() {
         {startupMs != null && <p className="hint">Lần mở này: {startupMs} ms</p>}
       </section>
     </div>
+  );
+}
+
+function UpdateSection() {
+  const [version, setVersion] = useState<string | null>(null);
+  const [phase, setPhase] = useState<UpdatePhase>({ state: "idle" });
+  const dev = !updatesEnabled();
+  const busy = phase.state === "checking" || phase.state === "downloading" || phase.state === "ready";
+
+  useEffect(() => subscribeUpdate(setPhase), []);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void getVersion().then(setVersion).catch(() => setVersion(null));
+  }, []);
+
+  return (
+    <section>
+      <h2>Cập nhật</h2>
+      <p className="hint">{version ? `Phiên bản ${version}` : "Phiên bản 0.1.1"}</p>
+      <p className="hint">{dev ? updateStatusText({ state: "dev" }) : updateStatusText(phase)}</p>
+      <button
+        type="button"
+        className="text-btn guide-replay"
+        disabled={dev || busy}
+        onClick={() => void installAvailableUpdate()}
+      >
+        Kiểm tra bản mới
+      </button>
+    </section>
   );
 }
 
