@@ -93,13 +93,15 @@
 }
 
 /*
- * Liquid Glass: thinner tint, brighter rim, outlined floating controls, no filled rows.
- * The design's 0.74 / 0.63 assume the glass also blurs what is behind it. A clear
- * window cannot blur the desktop, so the tint is a little thicker to keep text legible.
+ * Liquid Glass: brighter rim, outlined floating controls, no filled rows.
+ * The design's 0.74 / 0.63 assume the glass blurs what is behind it, as macOS
+ * does. A clear window cannot blur the desktop, so the tint is thick enough
+ * that text behind the widget fades out instead of competing with its own.
  */
 :root[data-look="liquid"] {
-  --surface-a: 0.8;
-  --surface-a-clear: 0.7;
+  --surface-a: 0.9;
+  --surface-a-clear: 0.86;
+  --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --surface-border: rgba(255, 255, 255, 0.77);
   --chip: rgba(217, 228, 255, 0.1);
   --chip-hover: rgba(217, 228, 255, 0.2);
@@ -109,8 +111,9 @@
   --field: rgba(217, 228, 255, 0.1);
 }
 :root[data-look="liquid"][data-theme="light"] {
-  --surface-a: 0.8;
-  --surface-a-clear: 0.7;
+  --surface-a: 0.9;
+  --surface-a-clear: 0.86;
+  --text-shadow: none;
   --chip: rgba(255, 255, 255, 0.44);
   --chip-hover: rgba(255, 255, 255, 0.7);
   --chip-border: rgba(255, 255, 255, 0.7);
@@ -118,10 +121,16 @@
   --field: rgba(255, 255, 255, 0.44);
 }
 
-/* Native blur sits behind the pane, so the tint can be thinner. */
-:root[data-material="acrylic"] { --surface-a: 0.5; --surface-a-clear: 0.5; }
-:root[data-material="blur"] { --surface-a: 0.42; --surface-a-clear: 0.42; }
-:root[data-material="mica"] { --surface-a: 0.62; --surface-a-clear: 0.62; }
+/*
+ * Window glass. "clear" keeps the thick tint above: nothing blurs the desktop.
+ * "blur" is the macOS way: the desktop shows through, blurred, under a light tint.
+ * "acrylic" (Mờ đục) blurs too but covers most of it, for busy backgrounds.
+ * [data-theme] lifts these over the per-look tints above.
+ */
+:root[data-material="blur"][data-theme] { --surface-a: 0.34; --surface-a-clear: 0.3; }
+:root[data-material="blur"][data-theme="light"] { --surface-a: 0.42; --surface-a-clear: 0.38; }
+:root[data-material="blur"]:not([data-theme="light"]) { --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+:root[data-material="acrylic"][data-theme] { --surface-a: 0.8; --surface-a-clear: 0.76; }
 
 /* Island is a dark pill even when the rest of the system is light. */
 :root[data-surface="island"] {

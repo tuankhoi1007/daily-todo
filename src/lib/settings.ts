@@ -71,6 +71,9 @@ export function sanitizeSettings(raw: unknown): Settings {
   const storedEffect = (value as { effect?: unknown }).effect;
   const rawEffect = storedEffect === "glow" || storedEffect === "slide" ? "glowslide" : storedEffect;
   const place = migrateDock(value, version);
+  // Mica looked the same as the other blurs and was folded into the frosted one.
+  const storedMaterial = (value as { material?: unknown }).material;
+  const rawMaterial = storedMaterial === "mica" ? "acrylic" : storedMaterial;
   return {
     version: SETTINGS_VERSION,
     dock: place.dock,
@@ -84,7 +87,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     collapseOnBlur: version < 7 ? true : value.collapseOnBlur === true,
     autoHide: beforeAutoHide ? true : value.autoHide !== false,
     edgeHint: value.edgeHint !== false,
-    material: legacy ? DEFAULT_SETTINGS.material : oneOf(value.material, MATERIALS, DEFAULT_SETTINGS.material),
+    material: legacy ? DEFAULT_SETTINGS.material : oneOf(rawMaterial, MATERIALS, DEFAULT_SETTINGS.material),
     theme: oneOf(value.theme, THEMES, DEFAULT_SETTINGS.theme),
     surface: oneOf(value.surface, SURFACES, DEFAULT_SETTINGS.surface),
     accentFrom: color(value.accentFrom, DEFAULT_SETTINGS.accentFrom),

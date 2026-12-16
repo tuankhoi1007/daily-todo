@@ -6,7 +6,6 @@ import { collapse } from "../windows/actions";
 import { beginWindowDrag } from "../windows/drag";
 import { IconBack, IconCollapse, IconHistory, IconSettings } from "./icons";
 import { Logo } from "./Logo";
-import { ProgressRing } from "./ProgressRing";
 
 export function Header() {
   const today = useTaskStore((state) => state.today);
@@ -51,7 +50,6 @@ export function Header() {
         <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
       </div>
-      {view === "today" && tasks.length > 0 && <ProgressRing done={done} total={tasks.length} size={26} stroke={2.5} />}
       {view === "today" && (
         <>
           <IconButton label="Các ngày trước" onClick={() => setView("history")}>
@@ -65,6 +63,11 @@ export function Header() {
       <IconButton label="Thu về cạnh màn hình" onClick={() => void collapse()}>
         <IconCollapse />
       </IconButton>
+      {view === "today" && tasks.length > 0 && (
+        <span className="header-progress" aria-hidden="true">
+          <span style={{ transform: `scaleX(${done / tasks.length})` }} />
+        </span>
+      )}
     </header>
   );
 }

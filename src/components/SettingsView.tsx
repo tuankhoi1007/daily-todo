@@ -97,6 +97,65 @@ export function SettingsView() {
   return (
     <div className="scroll settings">
       <section>
+        <h2>Giao diện</h2>
+        <SettingRow label="Nền">
+          <Segmented
+            value={settings.surface}
+            options={[
+              { id: "glass" as Surface, label: "Kính" },
+              { id: "island" as Surface, label: "Island" },
+            ]}
+            onChange={(surface) => void commitSettings({ surface })}
+          />
+        </SettingRow>
+        <SettingRow label="Kiểu màu">
+          <Segmented
+            value={settings.theme}
+            options={[
+              { id: "system" as ThemeMode, label: "Theo hệ thống" },
+              { id: "dark" as ThemeMode, label: "Tối" },
+              { id: "light" as ThemeMode, label: "Sáng" },
+            ]}
+            onChange={(theme) => void commitSettings({ theme })}
+          />
+        </SettingRow>
+        {settings.surface === "glass" && (
+          <SettingRow label="Kính cửa sổ">
+            <Segmented
+              value={settings.material}
+              options={[
+                { id: "clear" as WindowMaterial, label: "Trong suốt" },
+                { id: "blur" as WindowMaterial, label: "Blur" },
+                { id: "acrylic" as WindowMaterial, label: "Mờ đục" },
+              ]}
+              onChange={(material) => void commitSettings({ material })}
+            />
+          </SettingRow>
+        )}
+        <h2 className="sub-head">Màu nhấn</h2>
+        <div className="swatches">
+          {ACCENTS.map((accent) => (
+            <button
+              key={accent.name}
+              type="button"
+              className="swatch"
+              aria-label={accent.name}
+              title={accent.name}
+              aria-pressed={settings.accentFrom === accent.from}
+              style={{ background: `linear-gradient(135deg, ${accent.from}, ${accent.to} 71%)` }}
+              onClick={() => void commitSettings({ accentFrom: accent.from, accentTo: accent.to })}
+            >
+              {settings.accentFrom === accent.from && (
+                <svg viewBox="0 0 15 15" aria-hidden="true">
+                  <path d="M3.13 7.5 5.69 10.06 11.88 4.06" />
+                </svg>
+              )}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
         <h2>Cửa sổ</h2>
         <DockPicker
           dock={settings.dock}
@@ -126,6 +185,60 @@ export function SettingsView() {
           on={settings.autostart}
           onChange={(autostart) => void commitSettings({ autostart })}
         />
+        <div className="setting-row shortcut-row">
+          <p>Phím tắt hiện/ẩn từ mọi ứng dụng</p>
+          <button
+            type="button"
+            className={capturing ? "keycap active" : "keycap"}
+            onClick={() => setCapturing((value) => !value)}
+          >
+            {capturing ? "Nhấn tổ hợp…" : formatShortcut(settings.shortcut)}
+          </button>
+        </div>
+        {(capturing || captureProblem) && (
+          <p className={captureProblem ? "hint warn" : "hint"}>
+            {captureProblem ?? "Bấm tổ hợp muốn dùng. Esc để giữ phím cũ."}
+          </p>
+        )}
+        {isMacPlatform() && capturing && !captureProblem && (
+          <p className="hint">⌥⌘Space mở ô tìm kiếm của Finder, nên phím tắt mặc định trên macOS là ⌥⇧⌘D.</p>
+        )}
+      </section>
+
+      <section>
+        <h2>Danh sách việc</h2>
+        <Toggle
+          label="Thu gọn nhóm đã xong"
+          on={settings.doneCollapsed}
+          onChange={(doneCollapsed) => void commitSettings({ doneCollapsed })}
+        />
+        <h2 className="sub-head">Dấu hạn chót</h2>
+        <div className="deadline-table" role="radiogroup" aria-label="Kiểu dấu hạn chót">
+          <div className="deadline-levels" aria-hidden="true">
+            <span />
+            {DEADLINE_LEVELS.map((level) => (
+              <span key={level.label}>{level.label}</span>
+            ))}
+          </div>
+          {DEADLINE_STYLE_LABELS.map((style) => (
+            <button
+              key={style.id}
+              type="button"
+              role="radio"
+              aria-checked={settings.deadlineStyle === style.id}
+              className={settings.deadlineStyle === style.id ? "deadline-style selected" : "deadline-style"}
+              onClick={() => void commitSettings({ deadlineStyle: style.id })}
+            >
+              <strong>{style.label}</strong>
+              {DEADLINE_LEVELS.map((level) => (
+                <span key={level.label} className="deadline-cell">
+                  <DeadlineMark style={style.id} size={19} preview={level} />
+                </span>
+              ))}
+            </button>
+          ))}
+        </div>
+        <p className="hint">Việc có hạn hiện một vật nhỏ. Mực là thời gian còn lại trong 24 giờ. Quá hạn thì vật đổi màu.</p>
       </section>
 
       <section>
@@ -158,121 +271,6 @@ export function SettingsView() {
           </SettingRow>
         )}
         <Toggle label="Âm thanh tick" on={settings.sound} onChange={(sound) => void commitSettings({ sound })} />
-        <Toggle
-          label="Thu gọn nhóm đã xong"
-          on={settings.doneCollapsed}
-          onChange={(doneCollapsed) => void commitSettings({ doneCollapsed })}
-        />
-      </section>
-
-      <section>
-        <h2>Giao diện</h2>
-        <SettingRow label="Nền">
-          <Segmented
-            value={settings.surface}
-            options={[
-              { id: "glass" as Surface, label: "Kính" },
-              { id: "island" as Surface, label: "Island" },
-            ]}
-            onChange={(surface) => void commitSettings({ surface })}
-          />
-        </SettingRow>
-        <SettingRow label="Kiểu màu">
-          <Segmented
-            value={settings.theme}
-            options={[
-              { id: "system" as ThemeMode, label: "Theo hệ thống" },
-              { id: "dark" as ThemeMode, label: "Tối" },
-              { id: "light" as ThemeMode, label: "Sáng" },
-            ]}
-            onChange={(theme) => void commitSettings({ theme })}
-          />
-        </SettingRow>
-        <SettingRow label="Kính cửa sổ">
-          <Segmented
-            value={settings.material}
-            options={[
-              { id: "clear" as WindowMaterial, label: "Trong suốt" },
-              { id: "acrylic" as WindowMaterial, label: "Mờ" },
-              { id: "mica" as WindowMaterial, label: "Mica" },
-              { id: "blur" as WindowMaterial, label: "Blur" },
-            ]}
-            onChange={(material) => void commitSettings({ material })}
-          />
-        </SettingRow>
-        <h2 className="sub-head">Màu nhấn</h2>
-        <div className="swatches">
-          {ACCENTS.map((accent) => (
-            <button
-              key={accent.name}
-              type="button"
-              className="swatch"
-              aria-label={accent.name}
-              title={accent.name}
-              aria-pressed={settings.accentFrom === accent.from}
-              style={{ background: `linear-gradient(135deg, ${accent.from}, ${accent.to} 71%)` }}
-              onClick={() => void commitSettings({ accentFrom: accent.from, accentTo: accent.to })}
-            >
-              {settings.accentFrom === accent.from && (
-                <svg viewBox="0 0 15 15" aria-hidden="true">
-                  <path d="M3.13 7.5 5.69 10.06 11.88 4.06" />
-                </svg>
-              )}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <h2>Hạn chót</h2>
-        <div className="deadline-table" role="radiogroup" aria-label="Kiểu dấu hạn chót">
-          <div className="deadline-levels" aria-hidden="true">
-            <span />
-            {DEADLINE_LEVELS.map((level) => (
-              <span key={level.label}>{level.label}</span>
-            ))}
-          </div>
-          {DEADLINE_STYLE_LABELS.map((style) => (
-            <button
-              key={style.id}
-              type="button"
-              role="radio"
-              aria-checked={settings.deadlineStyle === style.id}
-              className={settings.deadlineStyle === style.id ? "deadline-style selected" : "deadline-style"}
-              onClick={() => void commitSettings({ deadlineStyle: style.id })}
-            >
-              <strong>{style.label}</strong>
-              {DEADLINE_LEVELS.map((level) => (
-                <span key={level.label} className="deadline-cell">
-                  <DeadlineMark style={style.id} size={19} preview={level} />
-                </span>
-              ))}
-            </button>
-          ))}
-        </div>
-        <p className="hint">Việc có hạn hiện một vật nhỏ. Mực là thời gian còn lại trong 24 giờ. Quá hạn thì vật đổi màu.</p>
-      </section>
-
-      <section>
-        <h2>Phím tắt toàn cục</h2>
-        <div className="setting-row shortcut-row">
-          <p>Hiện hoặc ẩn Glass Daily từ bất kỳ ứng dụng nào.</p>
-          <button
-            type="button"
-            className={capturing ? "keycap active" : "keycap"}
-            onClick={() => setCapturing((value) => !value)}
-          >
-            {capturing ? "Nhấn tổ hợp…" : formatShortcut(settings.shortcut)}
-          </button>
-        </div>
-        {(capturing || captureProblem) && (
-          <p className={captureProblem ? "hint warn" : "hint"}>
-            {captureProblem ?? "Bấm tổ hợp muốn dùng. Esc để giữ phím cũ."}
-          </p>
-        )}
-        {isMacPlatform() && !capturing && (
-          <p className="hint">⌥⌘Space mở ô tìm kiếm của Finder, nên phím tắt mặc định trên macOS là ⌥⇧⌘D.</p>
-        )}
       </section>
 
       <UpdateSection />
@@ -284,7 +282,7 @@ export function SettingsView() {
         <button type="button" className="text-btn danger-text" onClick={() => void getCurrentWindow().close()}>
           Thoát
         </button>
-        {startupMs != null && <p className="hint">Lần mở này: {startupMs} ms</p>}
+        {import.meta.env.DEV && startupMs != null && <p className="hint">Lần mở này: {startupMs} ms</p>}
       </section>
     </div>
   );

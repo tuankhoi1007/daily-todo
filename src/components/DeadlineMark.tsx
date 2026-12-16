@@ -8,14 +8,12 @@ export function DeadlineMark({
   preview,
   taskTitle,
   size = 16,
-  onPreview,
 }: {
   style: DeadlineStyle;
   deadlineAt?: string | null;
   preview?: DeadlineMeter;
   taskTitle?: string;
   size?: number;
-  onPreview?: (label: string | null) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState(false);
@@ -39,16 +37,10 @@ export function DeadlineMark({
       style={{ width: size, height: size }}
       aria-label={spoken}
       tabIndex={preview ? -1 : undefined}
-      onPointerEnter={() => onPreview?.(meter.label)}
-      onPointerLeave={() => {
-        if (!open) onPreview?.(null);
-      }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        const next = !open;
-        setOpen(next);
-        onPreview?.(next ? meter.label : null);
+        setOpen(!open);
       }}
     >
       {style === "battery" && <Battery level={meter.level} />}

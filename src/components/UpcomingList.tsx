@@ -6,6 +6,9 @@ import { useTaskStore } from "../store/useTaskStore";
 import { DeadlineMark } from "./DeadlineMark";
 import { DeadlinePicks } from "./DeadlinePicks";
 
+/** Rows shown before "Xem thêm", so a long plan does not bury today's list. */
+const UPCOMING_PREVIEW = 5;
+
 /** Tasks planned for later days. Each one joins today's list on its day. */
 export function UpcomingList() {
   const upcoming = useTaskStore((state) => state.upcoming);
@@ -15,9 +18,11 @@ export function UpcomingList() {
   const setDeadline = useTaskStore((state) => state.setDeadline);
   const deadlineStyle = useSettingsStore((state) => state.settings.deadlineStyle);
   const [open, setOpen] = useState(true);
+  const [all, setAll] = useState(false);
   const [fullId, setFullId] = useState<string | null>(null);
   const [deadlineId, setDeadlineId] = useState<string | null>(null);
   if (upcoming.length === 0) return null;
+  const shown = all ? upcoming : upcoming.slice(0, UPCOMING_PREVIEW);
 
   return (
     <>
@@ -28,7 +33,7 @@ export function UpcomingList() {
         </button>
       </div>
       {open &&
-        upcoming.map((task) => (
+        shown.map((task) => (
           <div
             key={task.id}
             className={["card", "upcoming-row", fullId === task.id ? "full" : "", deadlineId === task.id ? "picking" : ""]
@@ -97,6 +102,11 @@ export function UpcomingList() {
             )}
           </div>
         ))}
+      {open && upcoming.length > UPCOMING_PREVIEW && (
+        <button type="button" className="text-btn more-btn" onClick={() => setAll(!all)}>
+          {all ? "Ẩn bớt" : `Xem thêm ${upcoming.length - shown.length} việc`}
+        </button>
+      )}
     </>
   );
 }

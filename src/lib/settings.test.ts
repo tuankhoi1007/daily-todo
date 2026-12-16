@@ -10,6 +10,12 @@ import {
 } from "./settings";
 
 describe("sanitizeSettings tour", () => {
+  it("folds the old Mica glass into Mờ đục and keeps the other levels", () => {
+    expect(sanitizeSettings({ version: 6, material: "mica" }).material).toBe("acrylic");
+    expect(sanitizeSettings({ version: 6, material: "blur" }).material).toBe("blur");
+    expect(sanitizeSettings({ version: 6, material: "clear" }).material).toBe("clear");
+  });
+
   it("shows the guide on a fresh install", () => {
     expect(sanitizeSettings(null).tourSeen).toBe(false);
   });

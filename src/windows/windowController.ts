@@ -9,7 +9,7 @@ import {
 } from "@tauri-apps/api/window";
 
 export { primaryMonitor };
-import { islandExtra, markSlots, openDeadlineCount } from "../lib/deadline";
+import { islandExtra } from "../lib/deadline";
 import { hotZone, layoutFrame, PAD, restingPlace, type Rect, type WindowMode } from "../lib/layout";
 import { isMacPlatform } from "../lib/settings";
 import { useSettingsStore } from "../store/useSettingsStore";
@@ -55,11 +55,6 @@ function hingeNow(): Hinge {
   return useSettingsStore.getState().settings.hinge;
 }
 
-function marksNow(): number {
-  const { tasks, upcoming } = useTaskStore.getState();
-  return markSlots(openDeadlineCount([...tasks, ...upcoming]));
-}
-
 function extraNow(dock: Dock): number {
   const ids = useUiStore.getState().compactIds;
   const tasks = useTaskStore.getState().tasks;
@@ -81,10 +76,8 @@ export async function applyLayout(
   if (!target) return null;
   const offset = options && "offset" in options ? (options.offset ?? null) : edgeOffsetNow();
   const hinge = options?.hinge ?? hingeNow();
-  const marks = marksNow();
   const frame = layoutFrame(mode, dock, workArea(target), rows, offset, {
     hinge,
-    marks,
     extra: mode === "compact" ? extraNow(dock) : 0,
   });
   const settings = useSettingsStore.getState().settings;
@@ -112,7 +105,7 @@ export async function applyLayout(
     await win.setSize(new LogicalSize(frame.width, frame.height));
     await win.setPosition(new LogicalPosition(frame.x, frame.y));
   }
-  await updateHotZone(dock, target, offset, hinge, marks);
+  await updateHotZone(dock, target, offset, hinge);
   return target.name;
 }
 
@@ -121,12 +114,11 @@ async function updateHotZone(
   monitor: Monitor,
   offset: number | null,
   hinge: Hinge,
-  marks: number,
 ): Promise<void> {
   let zone: number[] | null = null;
   if (useSettingsStore.getState().settings.autoHide) {
     const work = workArea(monitor);
-    const edge = layoutFrame("edge", dock, work, 1, offset, { hinge, marks });
+    const edge = layoutFrame("edge", dock, work, 1, offset, { hinge });
     const screen = {
       x: monitor.position.x,
       y: monitor.position.y,
@@ -188,7 +180,7 @@ export async function detectPlace(): Promise<{ dock: Dock; hinge: Hinge; offset:
     width: size.width / scale,
     height: size.height / scale,
   };
-  return { ...restingPlace(rect, workArea(monitor), marksNow()), monitor };
+  return { ...restingPlace(rect, workArea(monitor)), monitor };
 }
 
 export async function isNearFrame(
@@ -201,7 +193,6 @@ export async function isNearFrame(
 ): Promise<boolean> {
   const frame = layoutFrame(mode, dock, workArea(monitor), rows, offset, {
     hinge,
-    marks: marksNow(),
     extra: mode === "compact" ? extraNow(dock) : 0,
   });
   const position = await getCurrentWindow().outerPosition();
