@@ -869,20 +869,19 @@ fn finish_window(window: &tauri::WebviewWindow) {
         ns.setIgnoresMouseEvents(false);
     }
     if let Some(ref clip) = clip {
-        if !clip.flat && clip.material != "clear" {
-            let style = match clip.material.as_str() {
-                "mica" => NSGlassEffectViewStyle::Sidebar,
-                _ => NSGlassEffectViewStyle::Regular,
-            };
-            let mut options = LiquidGlassOptions::new(style).opaque(false);
+        // Island is graphite glass: it always blurs the desktop behind it, so text
+        // stays legible over busy windows. The native view takes the pill's radius.
+        if clip.flat || clip.material != "clear" {
+            let mut options =
+                LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).opaque(false);
             if clip.radius > 0.0 {
                 options = options.radius(clip.radius);
             }
             if apply_liquid_glass(window, options).is_err() {
-                let vibrancy = match clip.material.as_str() {
-                    "mica" => NSVisualEffectMaterial::Sidebar,
-                    "acrylic" => NSVisualEffectMaterial::HudWindow,
-                    _ => NSVisualEffectMaterial::UnderWindowBackground,
+                let vibrancy = if clip.material == "acrylic" {
+                    NSVisualEffectMaterial::HudWindow
+                } else {
+                    NSVisualEffectMaterial::UnderWindowBackground
                 };
                 let radius = if clip.radius > 0.0 {
                     Some(clip.radius)
@@ -1235,7 +1234,7 @@ mod tests {
 
     #[test]
     fn left_strip_hugs_bezel_and_clears_traffic_lights() {
-        let [x, y, w, h] = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        let [x, y, w, h] = edge_strip_zone(0, 100, 112, 256, 2.0, "left");
         assert!(x <= 0 && x + w <= 10, "stays within 5pt of the left bezel");
         assert!(
             y == 100 && h == 256,
@@ -1249,7 +1248,7 @@ mod tests {
 
     #[test]
     fn right_strip_hugs_right_bezel() {
-        let [x, y, w, h] = edge_strip_zone(2912, 100, 112, 256, 2.0, true);
+        let [x, y, w, h] = edge_strip_zone(2912, 100, 112, 256, 2.0, "right");
         assert!(
             x <= 3024 && x + w >= 3024,
             "straddles the right screen edge"
@@ -1260,7 +1259,7 @@ mod tests {
 
     #[test]
     fn fullscreen_corner_reaches_screen_top() {
-        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, "left");
         let open = [[0, 3024, 0, 192]];
         let [x, y, w, h] = reach_open_top(strip, &open);
         assert_eq!((x, w), (strip[0], strip[2]), "stays a thin bezel strip");
@@ -1270,15 +1269,15 @@ mod tests {
 
     #[test]
     fn corner_stays_clear_while_menu_bar_shows() {
-        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, false);
+        let strip = edge_strip_zone(0, 100, 112, 256, 2.0, "left");
         assert_eq!(reach_open_top(strip, &[]), strip);
     }
 
     #[test]
     fn bottom_tab_and_other_screens_are_left_alone() {
-        let bottom = edge_strip_zone(0, 1600, 112, 256, 2.0, false);
+        let bottom = edge_strip_zone(0, 1600, 112, 256, 2.0, "left");
         assert_eq!(reach_open_top(bottom, &[[0, 3024, 0, 192]]), bottom);
-        let second = edge_strip_zone(3024, 100, 112, 256, 2.0, false);
+        let second = edge_strip_zone(3024, 100, 112, 256, 2.0, "left");
         assert_eq!(reach_open_top(second, &[[3024, 6048, 0, 192]])[1], 0);
         assert_eq!(reach_open_top(second, &[[-3024, 0, 0, 192]]), second);
     }

@@ -42,13 +42,17 @@ export function resumeShortcut(): Promise<void> {
   });
 }
 
-export function applyShortcut(requested: string): Promise<string> {
-  return enqueue(() => bindShortcut(requested));
+/**
+ * Registers `requested`. If the system refuses it, falls back to `keep`
+ * (the combo the user had before) and then to the built-in fallback.
+ */
+export function applyShortcut(requested: string, keep: string = FALLBACK_SHORTCUT): Promise<string> {
+  return enqueue(() => bindShortcut(requested, keep));
 }
 
-async function bindShortcut(requested: string): Promise<string> {
+async function bindShortcut(requested: string, keep: string = FALLBACK_SHORTCUT): Promise<string> {
   paused = false;
-  const order = requested === FALLBACK_SHORTCUT ? [requested] : [requested, FALLBACK_SHORTCUT];
+  const order = [...new Set([requested, keep, FALLBACK_SHORTCUT])];
   let last: unknown = null;
   for (const combo of order) {
     try {

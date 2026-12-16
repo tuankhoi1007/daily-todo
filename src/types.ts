@@ -22,7 +22,12 @@ export type CompletionEffect = (typeof COMPLETION_EFFECTS)[number];
 export const SINK_TINTS = ["color", "plain"] as const;
 export type SinkTint = (typeof SINK_TINTS)[number];
 
-export const MATERIALS = ["clear", "acrylic", "mica", "blur"] as const;
+/**
+ * clear: no native blur, a thick tint keeps text legible.
+ * blur: native blur with a light tint, so the blurred desktop shows through (macOS-like).
+ * acrylic: native blur under a heavy tint, for busy backgrounds.
+ */
+export const MATERIALS = ["clear", "blur", "acrylic"] as const;
 export type WindowMaterial = (typeof MATERIALS)[number];
 
 export const THEMES = ["light", "dark", "system"] as const;

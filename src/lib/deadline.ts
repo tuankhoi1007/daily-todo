@@ -4,9 +4,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** How many deadline objects the edge tab will show before it folds the rest into +N. */
-export const EDGE_MARK_CAP = 4;
-
 /** Extra compact-row height when a horizontal dock draws the object on the outer edge. */
 export const ISLAND_MARK_ROW = 16;
 
@@ -56,13 +53,6 @@ export function deadlineTasks<T extends DeadlineTask>(tasks: T[]): T[] {
 
 export function openDeadlineCount(tasks: DeadlineTask[]): number {
   return tasks.reduce((count, task) => count + (!task.done && task.deadlineAt ? 1 : 0), 0);
-}
-
-/** Rail slots the edge chrome needs: the visible marks, plus one if some are folded. */
-export function markSlots(count: number): number {
-  if (count <= 0) return 0;
-  const visible = Math.min(EDGE_MARK_CAP, count);
-  return visible + (count > EDGE_MARK_CAP ? 1 : 0);
 }
 
 export function islandExtra(dockIsHorizontal: boolean, deadlineRows: number): number {

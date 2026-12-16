@@ -13,6 +13,7 @@ dist-ssr
 *.local
 *.key
 *.tsbuildinfo
+.venv/
 
 # Editor directories and files
 .cursor/

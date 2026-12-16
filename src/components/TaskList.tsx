@@ -57,14 +57,17 @@ export function TaskList() {
           ))}
         </SortableContext>
         {done.length > 0 && (
-          <button
-            type="button"
-            className="group-toggle"
-            aria-expanded={!doneCollapsed}
-            onClick={() => void commitSettings({ doneCollapsed: !doneCollapsed })}
-          >
-            {doneCollapsed ? "Hiện" : "Thu gọn"} đã xong · {done.length}
-          </button>
+          <div className="group-head">
+            <span>Đã xong · {done.length}</span>
+            <button
+              type="button"
+              className="chip-btn"
+              aria-expanded={!doneCollapsed}
+              onClick={() => void commitSettings({ doneCollapsed: !doneCollapsed })}
+            >
+              {doneCollapsed ? "Hiện" : "Thu gọn"}
+            </button>
+          </div>
         )}
         {!doneCollapsed && (
           <SortableContext items={done.map((task) => task.id)} strategy={verticalListSortingStrategy}>

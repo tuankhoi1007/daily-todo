@@ -6,7 +6,6 @@ import { collapse } from "../windows/actions";
 import { beginWindowDrag } from "../windows/drag";
 import { IconBack, IconCollapse, IconHistory, IconSettings } from "./icons";
 import { Logo } from "./Logo";
-import { ProgressRing } from "./ProgressRing";
 
 export function Header() {
   const today = useTaskStore((state) => state.today);
@@ -16,10 +15,19 @@ export function Header() {
   const setView = useUiStore((state) => state.setView);
   const setHistoryDate = useUiStore((state) => state.setHistoryDate);
   const done = tasks.filter((task) => task.done).length;
+  const left = tasks.length - done;
   const title =
-    view === "settings" ? "Cài đặt" : view === "history" ? (historyDate ? formatViDate(historyDate) : "Các ngày trước") : formatViDate(today);
+    view === "settings" ? "Cài đặt" : view === "history" ? (historyDate ? formatViDate(historyDate) : "Các ngày trước") : "Hôm nay";
   const subtitle =
-    view === "today" ? (tasks.length === 0 ? "Chưa có việc" : `${done}/${tasks.length} việc`) : view === "history" && !historyDate ? "Việc đã xong từng ngày" : "";
+    view === "settings"
+      ? "Tuỳ chỉnh Glass Daily"
+      : view === "history"
+        ? historyDate
+          ? "Xem lại một ngày"
+          : "Nhật ký công việc"
+        : tasks.length === 0
+          ? `Chưa có việc · ${formatViDate(today)}`
+          : `${left === 0 ? "Xong hết rồi" : `Còn ${left} việc`} · ${done}/${tasks.length}`;
 
   const back = () => {
     if (view === "history" && historyDate) {
@@ -36,13 +44,12 @@ export function Header() {
           <IconBack />
         </IconButton>
       ) : (
-        <Logo size={30} />
+        <Logo size={28} />
       )}
       <div className="header-text">
         <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
       </div>
-      {view === "today" && tasks.length > 0 && <ProgressRing done={done} total={tasks.length} size={24} stroke={2.5} />}
       {view === "today" && (
         <>
           <IconButton label="Các ngày trước" onClick={() => setView("history")}>
@@ -56,6 +63,11 @@ export function Header() {
       <IconButton label="Thu về cạnh màn hình" onClick={() => void collapse()}>
         <IconCollapse />
       </IconButton>
+      {view === "today" && tasks.length > 0 && (
+        <span className="header-progress" aria-hidden="true">
+          <span style={{ transform: `scaleX(${done / tasks.length})` }} />
+        </span>
+      )}
     </header>
   );
 }

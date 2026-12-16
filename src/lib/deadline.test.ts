@@ -4,7 +4,6 @@ import {
   deadlineTasks,
   deadlineChip,
   fromDatetimeLocal,
-  markSlots,
   normalizeDeadline,
   presetDeadline,
   toDatetimeLocal,
@@ -45,13 +44,6 @@ describe("deadline tasks", () => {
       { id: "soon", title: "Gấp", done: false, deadlineAt: new Date(now + 30 * 60 * 1000).toISOString() },
     ]);
     expect(tasks.map((task) => task.id)).toEqual(["soon", "later"]);
-  });
-
-  it("reserves one extra slot once more than four deadlines are open", () => {
-    expect(markSlots(0)).toBe(0);
-    expect(markSlots(3)).toBe(3);
-    expect(markSlots(4)).toBe(4);
-    expect(markSlots(6)).toBe(5);
   });
 });
 

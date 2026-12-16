@@ -25,7 +25,6 @@ export function TaskDetail({ task, readOnly = false }: { task: Task; readOnly?: 
 
   return (
     <div className="detail">
-      <DeadlineEditor task={task} readOnly={readOnly} />
       {readOnly ? (
         <p className="note-read">{task.note || "Không có ghi chú"}</p>
       ) : (
@@ -36,14 +35,17 @@ export function TaskDetail({ task, readOnly = false }: { task: Task; readOnly?: 
           onChange={(event) => setNote(event.target.value)}
         />
       )}
-      <p className="meta">Tạo {formatStamp(task.createdAt)}</p>
-      <p className="meta">Xong {formatStamp(task.doneAt)}</p>
-      {task.carriedFrom && (
-        <p className="meta">
-          Chuyển từ {formatViDate(task.carriedFrom)}
-          {carried ? ` · ${carried}` : ""}
-        </p>
-      )}
+      <DeadlineEditor task={task} readOnly={readOnly} />
+      <div className="detail-meta">
+        <p className="meta">Tạo {formatStamp(task.createdAt)}</p>
+        {task.doneAt && <p className="meta">Xong {formatStamp(task.doneAt)}</p>}
+        {task.carriedFrom && (
+          <p className="meta">
+            Chuyển từ {formatViDate(task.carriedFrom)}
+            {carried ? ` · ${carried}` : ""}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
