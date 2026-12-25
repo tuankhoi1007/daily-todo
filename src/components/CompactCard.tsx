@@ -8,7 +8,7 @@ import { useTaskStore } from "../store/useTaskStore";
 import { useUiStore } from "../store/useUiStore";
 import type { Task } from "../types";
 import { DeadlineMark } from "./DeadlineMark";
-import { addFromCompact, closeCompact, expand, holdCompact } from "../windows/actions";
+import { addFromCompact, closeCompact, expand } from "../windows/actions";
 import { Checkbox } from "./Checkbox";
 import { sparkFrom } from "./effects/SparkBurst";
 import { IconExpand } from "./icons";
@@ -29,10 +29,7 @@ export function CompactCard() {
       if (event.key === "Escape") void closeCompact();
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      holdCompact(false);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   return (
@@ -54,7 +51,7 @@ export function CompactCard() {
           <IconExpand />
         </button>
       </div>
-      <QuickAdd variant="compact" onAdd={addFromCompact} onActiveChange={holdCompact} />
+      <QuickAdd variant="compact" onAdd={addFromCompact} />
       <div className="compact-list">
         {rows.map((task) => (
           <CompactRow key={task.id} task={task} openCount={left} />

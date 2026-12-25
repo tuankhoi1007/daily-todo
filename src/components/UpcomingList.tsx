@@ -1,13 +1,12 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { dayLabel } from "../lib/date";
 import { deadlineChip } from "../lib/deadline";
+import { UPCOMING_MIN, upcomingPreview } from "../lib/preview";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useTaskStore } from "../store/useTaskStore";
+import { useUiStore } from "../store/useUiStore";
 import { DeadlineMark } from "./DeadlineMark";
 import { DeadlinePicks } from "./DeadlinePicks";
-
-/** Rows shown before "Xem thêm", so a long plan does not bury today's list. */
-const UPCOMING_PREVIEW = 5;
 
 /** Tasks planned for later days. Each one joins today's list on its day. */
 export function UpcomingList() {
@@ -17,16 +16,40 @@ export function UpcomingList() {
   const remove = useTaskStore((state) => state.remove);
   const setDeadline = useTaskStore((state) => state.setDeadline);
   const deadlineStyle = useSettingsStore((state) => state.settings.deadlineStyle);
+  // Anything that changes the height of today's list changes the room left here.
+  useTaskStore((state) => state.tasks);
+  useSettingsStore((state) => state.settings.doneCollapsed);
+  useUiStore((state) => state.openTaskId);
+  const headRef = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState(UPCOMING_MIN);
   const [open, setOpen] = useState(true);
   const [all, setAll] = useState(false);
   const [fullId, setFullId] = useState<string | null>(null);
   const [deadlineId, setDeadlineId] = useState<string | null>(null);
+
+  // Fills the panel instead of leaving a blank area under "Xem thêm".
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    const list = head?.parentElement;
+    if (!head || !list) return;
+    const measure = () => {
+      const top = head.offsetTop - list.offsetTop + head.offsetHeight;
+      setPreview(upcomingPreview(useTaskStore.getState().upcoming, list.clientHeight - top - 6));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    // Today's rows can settle a frame later, as when a task's detail closes.
+    for (let row = head.previousElementSibling; row; row = row.previousElementSibling) observer.observe(row);
+    return () => observer.disconnect();
+  });
+
   if (upcoming.length === 0) return null;
-  const shown = all ? upcoming : upcoming.slice(0, UPCOMING_PREVIEW);
+  const shown = all ? upcoming : upcoming.slice(0, preview);
 
   return (
     <>
-      <div className="group-head">
+      <div className="group-head" ref={headRef}>
         <span>Sắp tới · {upcoming.length}</span>
         <button type="button" className="chip-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Thu gọn" : "Hiện"}
@@ -102,7 +125,7 @@ export function UpcomingList() {
             )}
           </div>
         ))}
-      {open && upcoming.length > UPCOMING_PREVIEW && (
+      {open && upcoming.length > preview && (
         <button type="button" className="text-btn more-btn" onClick={() => setAll(!all)}>
           {all ? "Ẩn bớt" : `Xem thêm ${upcoming.length - shown.length} việc`}
         </button>

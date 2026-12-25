@@ -16,7 +16,6 @@ interface UiState {
   ready: boolean;
   bootError: string | null;
   startupMs: number | null;
-  allDoneFlash: boolean;
   reducedMotion: boolean;
   guideStep: number;
   setPhase: (phase: Phase) => void;
@@ -32,10 +31,7 @@ interface UiState {
   setBootError: (message: string) => void;
   setReducedMotion: (reduced: boolean) => void;
   setGuideStep: (step: number) => void;
-  flashAllDone: () => void;
 }
-
-let flashTimer = 0;
 
 export const useUiStore = create<UiState>((set, get) => ({
   phase: "edge",
@@ -50,7 +46,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   ready: false,
   bootError: null,
   startupMs: null,
-  allDoneFlash: false,
   reducedMotion: false,
   guideStep: 0,
   setPhase: (phase) => set({ phase }),
@@ -66,9 +61,4 @@ export const useUiStore = create<UiState>((set, get) => ({
   setBootError: (bootError) => set({ bootError, ready: true }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
   setGuideStep: (guideStep) => set({ guideStep }),
-  flashAllDone: () => {
-    window.clearTimeout(flashTimer);
-    set({ allDoneFlash: true });
-    flashTimer = window.setTimeout(() => set({ allDoneFlash: false }), 700);
-  },
 }));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { dayChoices, dayLabel, formatStamp } from "../lib/date";
 import { deadlineChip } from "../lib/deadline";
 import { COMPACT_PICK_EXTRA } from "../lib/layout";
@@ -15,11 +15,9 @@ interface QuickAddProps {
   variant?: "panel" | "compact";
   /** Defaults to adding straight into the task store. Resolves true once saved. */
   onAdd?: (title: string, date: string, deadlineAt: string | null) => Promise<boolean>;
-  /** True while the box is focused or holds text. */
-  onActiveChange?: (active: boolean) => void;
 }
 
-export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddProps) {
+export function QuickAdd({ variant = "panel", onAdd }: QuickAddProps) {
   const add = useTaskStore((state) => state.add);
   const today = useTaskStore((state) => state.today);
   const focusAddTick = useUiStore((state) => state.focusAddTick);
@@ -28,7 +26,6 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
   const [deadline, setDeadline] = useState<string | null>(null);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -42,10 +39,6 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
   useEffect(() => {
     if (date < today) setDate(today);
   }, [date, today]);
-
-  useEffect(() => {
-    onActiveChange?.(focused || value.length > 0 || picking || deadlineOpen || deadline !== null);
-  }, [focused, value, picking, deadlineOpen, deadline, onActiveChange]);
 
   useEffect(() => {
     if (variant !== "compact") return;
@@ -99,11 +92,6 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
     else if (chosen) setNotice(`Đã thêm, hạn ${formatStamp(chosen)}`);
   };
 
-  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setFocused(false);
-  };
-
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && deadlineOpen) {
       event.preventDefault();
@@ -119,8 +107,6 @@ export function QuickAdd({ variant = "panel", onAdd, onActiveChange }: QuickAddP
   return (
     <div
       className={variant === "compact" ? "quick-add compact-add" : "quick-add"}
-      onFocus={() => setFocused(true)}
-      onBlur={onBlur}
       onKeyDown={onKeyDown}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {

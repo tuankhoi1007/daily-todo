@@ -30,7 +30,6 @@ function watchAllDone(): void {
       done > lastDone &&
       state.tasks.length > 0
     ) {
-      useUiStore.getState().flashAllDone();
       if (!prefersReducedMotion()) celebratePanel(accentColors());
     }
     lastPending = pending;

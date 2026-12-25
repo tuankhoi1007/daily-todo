@@ -66,7 +66,7 @@ button { cursor: pointer; }
 /* Island: graphite glass. A charcoal pill, slightly see-through, with a fine
    highlight along the top edge and no coloured bloom. An outer shadow would be
    cut by the rectangular window, so all depth stays inside the pill. */
-:root[data-surface="island"] .glass:not(.glass-guide):not(.all-done) {
+:root[data-surface="island"] .glass:not(.glass-guide) {
   background:
     radial-gradient(120% 70% at 50% -20%, rgba(255, 255, 255, 0.1), transparent 60%),
     linear-gradient(180deg, rgba(56, 58, 66, 0.9), rgba(30, 31, 37, 0.93) 55%, rgba(22, 23, 28, 0.95));
@@ -76,7 +76,7 @@ button { cursor: pointer; }
   color: #f5f7ff;
 }
 /* macOS blurs the desktop behind the pill, so the graphite can be thinner and still read well. */
-:root[data-look="liquid"][data-surface="island"] .glass:not(.glass-guide):not(.all-done) {
+:root[data-look="liquid"][data-surface="island"] .glass:not(.glass-guide) {
   background:
     radial-gradient(120% 70% at 50% -20%, rgba(255, 255, 255, 0.1), transparent 60%),
     linear-gradient(180deg, rgba(56, 58, 66, 0.74), rgba(30, 31, 37, 0.8) 55%, rgba(22, 23, 28, 0.84));
@@ -153,9 +153,6 @@ button { cursor: pointer; }
 .stage[data-dock="bottom"] .glass-panel.entering {
   animation: island-open 240ms cubic-bezier(0.2, 0.85, 0.2, 1);
 }
-
-.glass.all-done { background: linear-gradient(160deg, var(--accent-from), var(--accent-to)); color: white; }
-.glass.flash { animation: flash 600ms ease; }
 
 /* Faint line on the screen edge marking where the hidden tab sits. */
 .edge-hint {
@@ -263,7 +260,6 @@ button { cursor: pointer; }
   transform-origin: left center;
   transition: transform 300ms ease;
 }
-.glass.all-done .edge-bar span { background: white; }
 .edge-count {
   display: flex;
   flex-direction: column;
@@ -296,7 +292,6 @@ button { cursor: pointer; }
   transform-origin: bottom;
   transition: transform 300ms ease;
 }
-.glass.all-done .edge-meter span { background: white; }
 .edge-alert {
   position: absolute;
   top: 8px;
@@ -422,7 +417,6 @@ button { cursor: pointer; }
   transform-origin: left center;
   transition: transform 300ms ease;
 }
-.glass.all-done .header-progress span { background: white; }
 .header h1 { margin: 0; font-size: 18px; line-height: 23px; font-weight: 600; letter-spacing: -0.01em; }
 .header-text { flex: 1; min-width: 0; padding-left: 2px; }
 .header p,
@@ -754,8 +748,6 @@ button.deadline-toggle[aria-pressed="true"] { background: var(--chip-hover); }
   stroke-dashoffset: 16;
   animation: draw 280ms ease forwards 90ms;
 }
-.glass.all-done .check[data-done="true"] .check-fill { background: white; }
-.glass.all-done .check[data-done="true"] .check-icon path { stroke: var(--accent-from); }
 
 .glow-ripple {
   position: absolute;
@@ -1130,11 +1122,6 @@ button.deadline-toggle[aria-pressed="true"] { background: var(--chip-hover); }
 }
 @keyframes rowglow {
   40% { background: color-mix(in srgb, var(--accent-to) 18%, transparent); }
-}
-@keyframes flash {
-  0% { filter: brightness(1); }
-  40% { filter: brightness(1.35); }
-  100% { filter: brightness(1); }
 }
 @keyframes guide-out { to { opacity: 0; } }
 @keyframes guide-pulse {
@@ -1518,7 +1505,6 @@ button.deadline-toggle[aria-pressed="true"] { background: var(--chip-hover); }
   .glass.leaving,
   .stage .glass-edge.entering,
   .stage .glass-edge.leaving,
-  .glass.flash,
   .card.bounce,
   .card.glowing,
   .card.flash-task,

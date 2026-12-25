@@ -176,7 +176,7 @@ export function SettingsView() {
           />
         )}
         <Toggle
-          label="Tự thu gọn khi mất focus"
+          label="Tự thu gọn khi bấm ra ngoài"
           on={settings.collapseOnBlur}
           onChange={(collapseOnBlur) => void commitSettings({ collapseOnBlur })}
         />

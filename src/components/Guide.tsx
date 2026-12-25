@@ -39,7 +39,7 @@ function steps(dock: Dock, hinge: Hinge, offset: number | null, shortcut: string
     {
       kicker: "Xem nhanh",
       title: "Tích xong ngay trên thẻ",
-      body: "Tích ô tròn để hoàn thành. Việc vừa xong trượt xuống dưới cùng. Bấm tên việc, hoặc nút mở rộng, để sửa chi tiết. Đưa chuột ra ngoài là thẻ tự thu.",
+      body: "Tích ô tròn để hoàn thành. Việc vừa xong trượt xuống dưới cùng. Bấm tên việc, hoặc nút mở rộng, để sửa chi tiết. Bấm ra ngoài là thẻ tự thu.",
       visual: "compact",
     },
     {

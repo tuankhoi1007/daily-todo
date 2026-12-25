@@ -7,7 +7,6 @@ import { ExpandedPanel } from "./components/ExpandedPanel";
 import { Guide } from "./components/Guide";
 import { useSettingsStore } from "./store/useSettingsStore";
 import { isHorizontalDock } from "./types";
-import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
 import "./styles/globals.css";
 
@@ -17,9 +16,6 @@ export default function App() {
   const ready = useUiStore((state) => state.ready);
   const phase = useUiStore((state) => state.phase);
   const bootError = useUiStore((state) => state.bootError);
-  const flash = useUiStore((state) => state.allDoneFlash);
-  const tasks = useTaskStore((state) => state.tasks);
-  const allDone = tasks.length > 0 && tasks.every((task) => task.done);
   const dock = useSettingsStore((state) => state.settings.dock);
   const edgeHint = useSettingsStore((state) => state.settings.edgeHint);
   const lastShape = useRef<"edge" | "compact" | "expanded" | "guide">("edge");
@@ -61,7 +57,6 @@ export default function App() {
   if (phase === "edge" || phase === "compact" || phase === "expanded" || phase === "guide") lastShape.current = phase;
   const shape = lastShape.current;
   const motion = phase === "leaving" ? " leaving" : " entering";
-  const flags = shape === "expanded" || shape === "guide" ? "" : `${allDone ? " all-done" : ""}${flash ? " flash" : ""}`;
   return (
     <div className="stage" data-dock={dock} data-axis={isHorizontalDock(dock) ? "horizontal" : "vertical"}>
       {phase === "hidden" && edgeHint && <div className="edge-hint" aria-hidden="true" />}
@@ -71,12 +66,12 @@ export default function App() {
         </div>
       )}
       {phase !== "hidden" && shape === "edge" && (
-        <div className={`glass glass-edge${motion}${flags}`}>
+        <div className={`glass glass-edge${motion}`}>
           <EdgeTab />
         </div>
       )}
       {phase !== "hidden" && shape === "compact" && (
-        <div className={`glass glass-compact${motion}${flags}`}>
+        <div className={`glass glass-compact${motion}`}>
           <CompactCard />
         </div>
       )}

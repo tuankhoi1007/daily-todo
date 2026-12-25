@@ -30,7 +30,6 @@ import {
 const LEAVE_POLL_MS = 180;
 /** Polls outside the window before the tab slides away (about half a second). */
 const EDGE_LEAVE_POLLS = 3;
-const COMPACT_LEAVE_POLLS = 4;
 /** A tab shown from the tray hides again if the cursor never comes to it. */
 const UNTOUCHED_MS = 2500;
 
@@ -152,7 +151,7 @@ export function openSettings(): Promise<void> {
   return run(() => expandNow({ view: "settings" }));
 }
 
-/** Click on the edge tab: open the quick tick card. */
+/** Click on the edge tab: open the quick tick card. It stays until a click lands outside it. */
 export function openCompact(): Promise<void> {
   return run(async () => {
     const phase = phaseNow();
@@ -167,7 +166,8 @@ export function openCompact(): Promise<void> {
     await setPassThrough(false);
     await applyLayout("compact", dockNow(), null, ids.length, { shown: true });
     useUiStore.getState().setPhase("compact");
-    startLeaveWatch("compact", COMPACT_LEAVE_POLLS);
+    // The card closes on losing focus, so it has to hold focus first.
+    await ensureVisible(true);
   });
 }
 
@@ -184,16 +184,10 @@ function restFrom(expected: Phase): Promise<void> {
 }
 
 let leaveTimer = 0;
-/** True while the hover card's add box is in use, so it does not slide away mid-typing. */
-let compactHeld = false;
-
-export function holdCompact(held: boolean): void {
-  compactHeld = held;
-}
 
 /**
  * The webview does not reliably see the pointer leave a window it does not
- * own focus for, so the tab and the quick card poll the cursor instead.
+ * own focus for, so the auto-hiding tab polls the cursor instead.
  */
 function startLeaveWatch(phase: Phase, polls: number): void {
   stopLeaveWatch();
@@ -201,7 +195,7 @@ function startLeaveWatch(phase: Phase, polls: number): void {
   let entered = false;
   let outsideCount = 0;
   leaveTimer = window.setInterval(() => {
-    if (isDragging() || (phase === "compact" && compactHeld)) {
+    if (isDragging()) {
       outsideCount = 0;
       return;
     }
