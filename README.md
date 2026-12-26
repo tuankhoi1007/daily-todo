@@ -13,7 +13,7 @@ Bản cài đặt nằm ở [Releases](https://github.com/tuankhoi1007/daily-tod
 
 Không cần cài Node hay Rust.
 
-Sau khi cài, app nằm ở khay hệ thống (menu bar trên macOS). Đưa chuột vào mép mà widget đang neo để mở thanh. Mặc định là mép trái, phía trên. Trên macOS 26, kính trong dùng Liquid Glass. Các bản macOS cũ hơn dùng hiệu ứng mờ của hệ thống.
+Sau khi cài, app nằm ở khay hệ thống (menu bar trên macOS). Đưa chuột vào mép mà widget đang neo để mở thanh. Mặc định là mép trái, phía trên. Trên macOS 26, bảng mở rộng dùng Liquid Glass; tab và thẻ nhanh dùng kính mờ của hệ thống để luôn đọc rõ trên nền trắng. Các bản macOS cũ hơn dùng hiệu ứng mờ của hệ thống.
 
 ## Tính năng đã thêm
 

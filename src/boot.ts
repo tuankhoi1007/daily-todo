@@ -10,7 +10,7 @@ import { useTaskStore } from "./store/useTaskStore";
 import { useUiStore } from "./store/useUiStore";
 import { openDeadlineCount } from "./lib/deadline";
 import { installAvailableUpdate, updatesEnabled } from "./lib/updates";
-import { bindWindowEvents, placeInitial, refitDock, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
+import { bindWindowEvents, placeInitial, refitDock, refreshGlass, startGuide, syncAutostart, toggleFromShortcut } from "./windows/actions";
 import { applyShortcut, setShortcutHandler } from "./windows/shortcuts";
 
 let started = false;
@@ -71,7 +71,7 @@ async function bootOnce(): Promise<void> {
   applyAccent(settings);
   applySurface(settings.surface);
   applyLook(isMacPlatform());
-  watchSystemTheme(() => useSettingsStore.getState().settings.theme);
+  watchSystemTheme(() => useSettingsStore.getState().settings.theme, () => void refreshGlass());
   const reducedMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
   useUiStore.getState().setReducedMotion(reducedMedia.matches);
   reducedMedia.addEventListener("change", () => {

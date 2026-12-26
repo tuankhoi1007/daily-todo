@@ -21,9 +21,12 @@ export function applyLook(mac: boolean): void {
   document.documentElement.dataset.look = mac ? "liquid" : "glass";
 }
 
-export function watchSystemTheme(getTheme: () => ThemeMode): () => void {
+export function watchSystemTheme(getTheme: () => ThemeMode, onApplied?: () => void): () => void {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const onChange = () => applyTheme(getTheme());
+  const onChange = () => {
+    applyTheme(getTheme());
+    onApplied?.();
+  };
   media.addEventListener("change", onChange);
   return () => media.removeEventListener("change", onChange);
 }

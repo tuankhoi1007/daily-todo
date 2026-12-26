@@ -361,6 +361,14 @@ export function snapToNearest(): Promise<void> {
   });
 }
 
+/** Rebuilds the native glass after the system switches between light and dark. */
+export function refreshGlass(): Promise<void> {
+  return run(async () => {
+    if (!useUiStore.getState().ready || isDragging()) return;
+    await applyLayout(modeNow(), dockNow(), null, rowsNow());
+  });
+}
+
 /** Resizes the edge or the hover card when deadlines appear or leave. */
 export function refitDock(): Promise<void> {
   return run(async () => {

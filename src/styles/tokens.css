@@ -25,7 +25,8 @@
   --surface-a-clear: 0.82;
   --sheen: rgba(255, 255, 255, 0.14);
   --surface-border: rgba(255, 255, 255, 0.56);
-  --surface-shadow: 0 4px 12px rgba(0, 0, 0, 0.34);
+  /* Offset plus blur must stay within --pad, or the window cuts the shadow into a box. */
+  --surface-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
   --chip: rgba(242, 244, 255, 0.1);
   --chip-hover: rgba(242, 244, 255, 0.18);
   --chip-border: transparent;
@@ -62,7 +63,7 @@
   --surface-a-clear: 0.83;
   --sheen: rgba(255, 255, 255, 0.38);
   --surface-border: rgba(255, 255, 255, 0.56);
-  --surface-shadow: 0 4px 12px rgba(20, 26, 60, 0.2);
+  --surface-shadow: 0 2px 6px rgba(20, 26, 60, 0.2);
   --chip: rgba(255, 255, 255, 0.44);
   --chip-hover: rgba(255, 255, 255, 0.7);
   --chip-border: transparent;
@@ -99,6 +100,8 @@
  * that text behind the widget fades out instead of competing with its own.
  */
 :root[data-look="liquid"] {
+  /* The rim gives the depth. A shadow shows as a grey frame over white windows. */
+  --surface-shadow: none;
   --surface-a: 0.9;
   --surface-a-clear: 0.86;
   --text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);

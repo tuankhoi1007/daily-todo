@@ -208,6 +208,9 @@ fn watch_hot_zone(app: tauri::AppHandle) {
             #[cfg(target_os = "macos")]
             if WIDGET_SHOWN.load(Ordering::SeqCst) {
                 inside_polls = 0;
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = app.run_on_main_thread(move || point_at_tab(&window));
+                }
                 continue;
             }
             let zone = *HOT_ZONE
@@ -657,6 +660,67 @@ fn follow_active_space(window: tauri::WebviewWindow) {
     });
 }
 
+/// macOS ignores cursor changes from an app that is not active, and the tab is
+/// mostly pointed at while another app is. The window server has a per-process
+/// switch for that. It is looked up by name, so a system without it only loses the hand.
+#[cfg(target_os = "macos")]
+fn allow_background_cursor() {
+    use objc2_foundation::{NSNumber, NSString};
+    use std::ffi::{c_char, c_void};
+
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+
+    unsafe {
+        let connection = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let set = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        if connection.is_null() || set.is_null() {
+            return;
+        }
+        let connection: extern "C" fn() -> i32 = std::mem::transmute(connection);
+        let set: extern "C" fn(i32, i32, *const NSString, *const NSNumber) -> i32 =
+            std::mem::transmute(set);
+        let id = connection();
+        let key = NSString::from_str("SetsCursorInBackground");
+        let on = NSNumber::new_bool(true);
+        set(id, id, &*key, &*on);
+    }
+}
+
+/// Shows the hand over the tab. WebKit skips hover and cursor work in a window
+/// without focus, so the page's own `cursor: pointer` never applies there.
+#[cfg(target_os = "macos")]
+fn point_at_tab(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSCursor, NSEvent};
+
+    static HAND: AtomicBool = AtomicBool::new(false);
+    let pad = CLIP
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .filter(|clip| clip.is_edge)
+        .map(|clip| clip.pad);
+    let over = pad.zip(ns_window(window)).is_some_and(|(pad, ns)| {
+        let mouse = NSEvent::mouseLocation();
+        let frame = ns.frame();
+        WIDGET_SHOWN.load(Ordering::SeqCst)
+            && ns.isVisible()
+            && mouse.x >= frame.origin.x + pad
+            && mouse.x <= frame.origin.x + frame.size.width - pad
+            && mouse.y >= frame.origin.y + pad
+            && mouse.y <= frame.origin.y + frame.size.height - pad
+    });
+    if over {
+        // Repeated on every tick: the app underneath may put its own cursor back.
+        NSCursor::pointingHandCursor().set();
+        HAND.store(true, Ordering::SeqCst);
+    } else if HAND.swap(false, Ordering::SeqCst) {
+        NSCursor::arrowCursor().set();
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn schedule_macos_finish(window: &tauri::WebviewWindow) {
     let queued = window.clone();
@@ -798,33 +862,124 @@ fn clear_native_window(window: &tauri::WebviewWindow) {
     ns.setBackgroundColor(Some(&clear));
 }
 
-/// Insets window-vibrancy's subview by `PAD` so the native glass/blur aligns
-/// with the CSS rounded card instead of leaving a blurred frame around it.
+/// Tags used by window-vibrancy 0.8 for NSGlassEffectViewTagged / NSVisualEffectViewTagged.
 #[cfg(target_os = "macos")]
-fn inset_effect_view(window: &tauri::WebviewWindow, pad: f64) {
-    use objc2_app_kit::NSView;
-    use std::ptr::NonNull;
+const EFFECT_TAGS: [isize; 2] = [96945937, 91376254];
 
-    let Ok(raw) = window.ns_view() else {
-        return;
-    };
-    let Some(ptr) = NonNull::new(raw) else {
-        return;
-    };
-    let view = unsafe { ptr.cast::<NSView>().as_ref() };
+/// Material, dark and radius the current native sheet was built with.
+#[cfg(target_os = "macos")]
+static SHEET: Mutex<Option<(String, bool, f64)>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn content_view(window: &tauri::WebviewWindow) -> Option<&objc2_app_kit::NSView> {
+    let ptr = std::ptr::NonNull::new(window.ns_view().ok()?)?;
+    Some(unsafe { ptr.cast::<objc2_app_kit::NSView>().as_ref() })
+}
+
+#[cfg(target_os = "macos")]
+fn sheet_frame(view: &objc2_app_kit::NSView, pad: f64) -> objc2_foundation::NSRect {
     let inset = pad.max(0.0);
     let mut frame = view.bounds();
     frame.origin.x += inset;
     frame.origin.y += inset;
     frame.size.width = (frame.size.width - inset * 2.0).max(1.0);
     frame.size.height = (frame.size.height - inset * 2.0).max(1.0);
-    // Tags used by window-vibrancy 0.8 for NSGlassEffectViewTagged / NSVisualEffectViewTagged.
-    for tag in [96945937_isize, 91376254_isize] {
-        if let Some(subview) = view.viewWithTag(tag) {
-            subview.setFrame(frame);
-        }
-    }
+    frame
 }
+
+/// Removes the native sheet together with the holder that clips it.
+#[cfg(target_os = "macos")]
+fn clear_sheet(window: &tauri::WebviewWindow) {
+    let holder = content_view(window).and_then(|view| {
+        let sheet = EFFECT_TAGS.iter().find_map(|tag| view.viewWithTag(*tag))?;
+        let parent = unsafe { sheet.superview() }?;
+        (!std::ptr::eq(&*parent, view)).then_some(parent)
+    });
+    let _ = window_vibrancy::clear_liquid_glass(window);
+    let _ = window_vibrancy::clear_vibrancy(window);
+    if let Some(holder) = holder {
+        holder.removeFromSuperview();
+    }
+    *SHEET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
+/// Moves window-vibrancy's sheet into a rounded holder inset by `pad`. The
+/// focused window's glass casts its own shadow, wider than the transparent room
+/// around the card, so without the clip it is cut into a grey box. The fixed
+/// appearance stops the glass turning light over white windows on its own.
+#[cfg(target_os = "macos")]
+fn hold_sheet(window: &tauri::WebviewWindow, pad: f64, radius: f64, dark: bool) {
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+        NSAutoresizingMaskOptions, NSView, NSWindowOrderingMode,
+    };
+
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let Some(view) = content_view(window) else {
+        return;
+    };
+    let Some(sheet) = EFFECT_TAGS.iter().find_map(|tag| view.viewWithTag(*tag)) else {
+        return;
+    };
+    let holder = NSView::initWithFrame(mtm.alloc(), sheet_frame(view, pad));
+    holder.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    holder.setWantsLayer(true);
+    if let Some(layer) = holder.layer() {
+        layer.setCornerRadius(radius.max(0.0));
+        layer.setMasksToBounds(true);
+    }
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    sheet.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    sheet.removeFromSuperview();
+    sheet.setFrame(holder.bounds());
+    holder.addSubview(&sheet);
+    view.addSubview_positioned_relativeTo(&holder, NSWindowOrderingMode::Below, None);
+}
+
+/// Refits a sheet already built for the same look, so taking focus does not
+/// rebuild the glass and make it flicker. False means it has to be built.
+#[cfg(target_os = "macos")]
+fn refit_sheet(window: &tauri::WebviewWindow, pad: f64, look: &(String, bool, f64)) -> bool {
+    let same = SHEET
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        == Some(look);
+    if !same {
+        return false;
+    }
+    let Some(view) = content_view(window) else {
+        return false;
+    };
+    let Some(sheet) = EFFECT_TAGS.iter().find_map(|tag| view.viewWithTag(*tag)) else {
+        return false;
+    };
+    let Some(holder) = (unsafe { sheet.superview() }) else {
+        return false;
+    };
+    if std::ptr::eq(&*holder, view) {
+        return false;
+    }
+    holder.setFrame(sheet_frame(view, pad));
+    sheet.setFrame(holder.bounds());
+    true
+}
+
+/// Sheets shorter than this (tab and quick card) use the fixed frosted material.
+/// Liquid Glass turns small pieces light over white windows whatever appearance
+/// is set, which washes out the white text.
+#[cfg(target_os = "macos")]
+const LIQUID_MIN_HEIGHT: f64 = 440.0;
 
 /// Clear and Island draw their own CSS pill with no native sheet behind them.
 /// Blur/Acrylic/Mica apply native glass/vibrancy inset by `PAD` so no halo
@@ -832,8 +987,8 @@ fn inset_effect_view(window: &tauri::WebviewWindow, pad: f64) {
 #[cfg(target_os = "macos")]
 fn finish_window(window: &tauri::WebviewWindow) {
     use window_vibrancy::{
-        LiquidGlassOptions, NSGlassEffectViewStyle, NSVisualEffectMaterial, apply_liquid_glass,
-        apply_vibrancy, clear_liquid_glass, clear_vibrancy,
+        LiquidGlassOptions, NSGlassEffectViewStyle, NSVisualEffectMaterial, NSVisualEffectState,
+        apply_liquid_glass, apply_vibrancy,
     };
 
     let _ = window.set_shadow(false);
@@ -848,8 +1003,26 @@ fn finish_window(window: &tauri::WebviewWindow) {
         }
     }
     let shown = WIDGET_SHOWN.load(Ordering::SeqCst);
-    let _ = clear_liquid_glass(window);
-    let _ = clear_vibrancy(window);
+    // Island is graphite glass: it always blurs the desktop behind it, so text
+    // stays legible over busy windows. The native view takes the pill's radius.
+    let sheet = clip
+        .as_ref()
+        .filter(|clip| shown && (clip.flat || clip.material != "clear"));
+    let look = sheet.map(|clip| {
+        let material = if clip.height < LIQUID_MIN_HEIGHT {
+            "frosted".to_string()
+        } else {
+            clip.material.clone()
+        };
+        (material, clip.dark || clip.flat, clip.radius)
+    });
+    let kept = match (sheet, &look) {
+        (Some(clip), Some(look)) => refit_sheet(window, clip.pad, look),
+        _ => false,
+    };
+    if !kept {
+        clear_sheet(window);
+    }
     clear_native_window(window);
     if !shown {
         if let Some(ns) = ns_window(window) {
@@ -868,30 +1041,23 @@ fn finish_window(window: &tauri::WebviewWindow) {
     if let Some(ns) = ns_window(window) {
         ns.setIgnoresMouseEvents(false);
     }
-    if let Some(ref clip) = clip {
-        // Island is graphite glass: it always blurs the desktop behind it, so text
-        // stays legible over busy windows. The native view takes the pill's radius.
-        if clip.flat || clip.material != "clear" {
-            let mut options =
-                LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).opaque(false);
-            if clip.radius > 0.0 {
-                options = options.radius(clip.radius);
-            }
-            if apply_liquid_glass(window, options).is_err() {
-                let vibrancy = if clip.material == "acrylic" {
-                    NSVisualEffectMaterial::HudWindow
-                } else {
-                    NSVisualEffectMaterial::UnderWindowBackground
-                };
-                let radius = if clip.radius > 0.0 {
-                    Some(clip.radius)
-                } else {
-                    None
-                };
-                let _ = apply_vibrancy(window, vibrancy, None, radius);
-            }
-            inset_effect_view(window, clip.pad);
+    if let (Some(clip), Some(look), false) = (sheet, look, kept) {
+        let radius = (clip.radius > 0.0).then_some(clip.radius);
+        let mut options = LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).opaque(false);
+        if let Some(radius) = radius {
+            options = options.radius(radius);
         }
+        let frosted = look.0 == "frosted";
+        if frosted || apply_liquid_glass(window, options).is_err() {
+            let vibrancy = if !frosted && clip.material == "acrylic" {
+                NSVisualEffectMaterial::HudWindow
+            } else {
+                NSVisualEffectMaterial::UnderWindowBackground
+            };
+            let _ = apply_vibrancy(window, vibrancy, Some(NSVisualEffectState::Active), radius);
+        }
+        hold_sheet(window, clip.pad, clip.radius, look.1);
+        *SHEET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(look);
     }
     if let Some(ns) = ns_window(window) {
         ns.setAlphaValue(1.0);
@@ -1192,7 +1358,10 @@ pub fn run() {
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                allow_background_cursor();
+            }
             setup_tray(app)?;
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             watch_hot_zone(app.handle().clone());
